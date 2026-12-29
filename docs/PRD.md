@@ -91,7 +91,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 
 F9 shows or hides it; its width and last panel are remembered.
 
-- FR-B1 **Contents**: the PDF's own contents tree, with the page of each entry and the current section marked. A right click expands or collapses a section or everything, and adds a bookmark to the page of the entry.
+- FR-B1 **Contents**: the PDF's own contents tree, with the page of each entry and the current section marked. A double click on a section expands or collapses it, like the arrow beside it. A right click does so for a section or everything, and adds a bookmark to the page of the entry.
 - FR-B2 **Bookmarks**: your bookmarks in page order: jump, rename, delete.
 - FR-B3 **Thumbnails**: page previews, rendered only when scrolled into view.
 - FR-B4 **Notes**: every annotation in the document, grouped by page and then by who made it (when the PDF names them), with its text: jump, delete. Pages and people can be folded.

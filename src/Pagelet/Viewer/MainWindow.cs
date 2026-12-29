@@ -86,6 +86,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private (Rectangle?, bool, bool, AnnotationKind?) _tipsFor;
     private Drag _drag;
     private Point _dragStart;
+    private (TimeSpan Time, int? Row, Point At) _lastRowPress;
     private double _dragX;
     private double _dragY;
 
@@ -831,7 +832,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
         else
         {
-            sidebar.Click(at);
+            var (last, slack) = (_lastRowPress, 4 * _dpiScale);
+            var isDouble = Now - last.Time <= TimeSpan.FromMilliseconds(PInvoke.GetDoubleClickTime()) && last.Row == sidebar.RowAt(at) && Math.Abs(at.X - last.At.X) <= slack && Math.Abs(at.Y - last.At.Y) <= slack;
+            _lastRowPress = isDouble ? default : (Now, sidebar.RowAt(at), at);
+            sidebar.Click(at, isDouble);
         }
 
         if (_drag != Drag.None)

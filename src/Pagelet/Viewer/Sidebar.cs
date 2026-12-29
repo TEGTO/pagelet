@@ -74,7 +74,7 @@ internal sealed class Sidebar
 
     public int? RowAt(Point at) => ListArea.Contains(at) && !IsOnScrollBar(at) ? Rows.RowAt(at.Y - ListArea.Top) : null;
 
-    public void Click(Point at)
+    public void Click(Point at, bool isDouble)
     {
         if (RowAt(at) is not { } row)
         {
@@ -119,7 +119,8 @@ internal sealed class Sidebar
 
         var contents = _view.Contents!;
         var entry = contents[row];
-        if (contents.HasChildren(row) && (entry.Page < 0 || ChevronOf(row).Contains(at)))
+        // Without a page the first click has done it, and the second must not take it back.
+        if (contents.HasChildren(row) && (ChevronOf(row).Contains(at) || isDouble == entry.Page >= 0))
         {
             contents.Toggle(row);
         }

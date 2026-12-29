@@ -915,6 +915,30 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Contents_DoubleClickOnASection_OpensAndClosesIt()
+    {
+        Open(TestPdf.Book());
+        Key(0x78);
+        PumpUntil(() => _window.View!.Contents != null);
+        Pump();
+        var contents = _window.View!.Contents!;
+        var rows = new List<int>();
+
+        for (var i = 0; i < 4; i++)
+        {
+            ClickRow(2);
+            rows.Add(contents.RowCount);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(contents[2].Page, Is.GreaterThanOrEqualTo(0));
+            Assert.That(rows, Is.EqualTo([4, 5, 5, 4]));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(contents[2].Page));
+        }
+    }
+
+    [Test]
     public void Contents_PdfWithoutAny_SaysSo()
     {
         Open(TestPdf.WithPages(1));
