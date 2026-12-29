@@ -90,8 +90,6 @@ Pagelet does not print, fill in forms, sign, or edit pages.
 
 SumatraPDF uses MuPDF too, which is why their speeds are close.
 
-Memory is private memory just after opening. Left idle after scrolling, Pagelet used 10 to 19 MB and SumatraPDF 11 to 35 MB; on the 100 pages of text SumatraPDF used less.
-
 <sub>Medians of 10 launches (Okular: 3) on one machine with generated PDFs, measured by `tools/compare-readers.ps1`. An illustration, not a proper benchmark.</sub>
 
 ## Build it yourself
