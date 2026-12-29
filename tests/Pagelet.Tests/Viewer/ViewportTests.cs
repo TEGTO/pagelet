@@ -27,6 +27,48 @@ public sealed class ViewportTests
     }
 
     [Test]
+    public void GlideBy_Twice_ApproachesTheSumWithoutPassingIt()
+    {
+        var at = new List<double>();
+        _viewport.GlideBy(0, 100, TimeSpan.Zero);
+        _viewport.Glide(TimeSpan.FromMilliseconds(10));
+        at.Add(_viewport.Y);
+        _viewport.GlideBy(0, 100, TimeSpan.FromMilliseconds(10));
+        for (var time = 20; time <= 400; time += 10)
+        {
+            _viewport.Glide(TimeSpan.FromMilliseconds(time));
+            at.Add(_viewport.Y);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(at, Is.Ordered);
+            Assert.That(at[0], Is.InRange(1, 99));
+            Assert.That(at[^1], Is.EqualTo(200));
+            Assert.That(_viewport.IsGliding, Is.False);
+        }
+    }
+
+    [Test]
+    public void GlideBy_BeyondTheStart_EndsThere()
+    {
+        _viewport.GlideBy(0, -100, TimeSpan.Zero);
+        _viewport.Glide(TimeSpan.FromMilliseconds(10));
+
+        Assert.That((_viewport.Y, _viewport.IsGliding), Is.EqualTo((0.0, false)));
+    }
+
+    [Test]
+    public void ScrollTo_WhileGliding_EndsTheGlide()
+    {
+        _viewport.GlideBy(0, 100, TimeSpan.Zero);
+        _viewport.ScrollTo(0, 500);
+        _viewport.Glide(TimeSpan.FromSeconds(1));
+
+        Assert.That(_viewport.Y, Is.EqualTo(500));
+    }
+
+    [Test]
     public void NoPages_AnyCommand_DoesNothing()
     {
         var empty = new Viewport();

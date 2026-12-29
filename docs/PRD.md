@@ -59,17 +59,17 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 
 ### 4.2 Reading
 
-- FR-R1: Continuous vertical scroll, pages centred. Wheel, touchpad, scroll bar, arrows, Space, PageUp/PageDown, Home/End.
-- FR-R2: Zoom 10–800%: Ctrl+wheel (keeps the point under the cursor in place), Ctrl+plus/minus, a zoom box, **Fit width** (default) and **Fit page**.
+- FR-R1: Continuous vertical scroll, pages centred. Wheel, touchpad, scroll bar, arrows, Space, PageUp/PageDown, Home/End. A wheel notch moves as many lines (16 px each) as Windows is set to, 48 px by default as in SumatraPDF. **Smooth scrolling** (default, can be switched off) spreads wheel and key steps over about 0.1 s, one step per frame of the screen; touchpads already send small steps and are followed at once.
+- FR-R2: Zoom 10–800%: Ctrl+wheel (keeps the point under the cursor in place), Ctrl+plus/minus, a zoom box, **Fit page** (default) and **Fit width**. Each notch or button press multiplies the zoom by 1.2; 100% is the size on paper.
 - FR-R3: While a page renders, its previous image is shown stretched, then replaced by the sharp one. A page never seen before is a blank sheet, not a frozen window.
 - FR-R4: Page box `12 / 340`: type a number and Enter to jump. PDFs with their own page labels (i, ii, iii) show the label too.
 - FR-R5: Links inside the PDF jump to their target; Alt+Left / Alt+Right go back and forward. Web links show their address on hover and open in the default browser. Only `http`, `https` and `mailto` links open; others, such as links that launch a program, are ignored.
-- FR-R6: **Dark pages**: dark paper and light text, switched from the top bar or with a key and remembered. Display only, never saved into the PDF. Pictures keep their normal colours, except one that covers the whole page (a scan), which is inverted because it is the paper.
+- FR-R6: **Dark mode**: dark paper and light text, switched from the top bar or with a key and remembered. Switching it on also chooses the dark theme, and off the light one; the theme can still be changed on its own afterwards. Display only, never saved into the PDF. Pictures keep their normal colours, except one that covers the whole page (a scan), which is inverted because it is the paper.
 - FR-R7: **Rotate** the view 90° left or right, all pages together. Remembered per document. Display only, never saved into the PDF. Selection, search and annotations work in every rotation.
 
 ### 4.3 Pointer and text selection
 
-- FR-P1: As in SumatraPDF, what is under the cursor when a drag starts decides: on text it selects (I-beam cursor), anywhere else it moves the page (hand cursor). No tool to switch, no key to hold.
+- FR-P1: As in SumatraPDF, what is under the cursor when a drag starts decides: on text it selects (I-beam cursor), anywhere else it moves the page (an arrow, and a closed hand while dragging). No tool to switch, no key to hold.
 - FR-P2: Scanned pages without text always move the page.
 - FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
 - FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
@@ -127,7 +127,8 @@ Option **"Write changes into the PDF"**, on by default.
 |---|---|
 | Theme (Windows / dark / light) | Windows |
 | Write changes into the PDF | on |
-| Default zoom for new documents (fit width / fit page / 100%) | Fit width |
+| Default zoom for new documents (fit page / fit width / 100%) | Fit page |
+| Scrolling (smooth / in steps) | Smooth |
 
 Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
 
@@ -137,10 +138,11 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 ## 5. UI
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
-- Top bar: sidebar button · page box · zoom · rotate · annotate · dark pages · search · options. Annotate opens a row with the tools, colours and widths, undo, redo and save.
+- Top bar: sidebar button · page box · zoom · rotate · annotate · dark mode · search · options. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
-- Notices are one line under the top bar, not dialogs. Dialogs are only for questions that could lose data.
+- A right click (or the menu key) on the pages opens a menu for what is there: a link, an annotation, selected text, and the view. It is a Windows menu in the colours of the theme.
+- Notices are one line under the top bar with a close button, not dialogs. Dialogs are only for questions that could lose data.
 - With no document open: an Open button and "or drop a PDF here".
 
 ## 6. Keyboard map
@@ -160,7 +162,7 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 | H U S N P T R A | Highlight, underline, strikeout, note, pen, text box, rectangle, arrow |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward |
-| D | Dark pages |
+| D | Dark mode |
 | F6 / F9 / F11 | Annotation tools / sidebar / full screen |
 | Del | Delete the selected annotation |
 | Ctrl+Enter | Finish typing a note or text box |

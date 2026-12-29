@@ -39,6 +39,7 @@ internal sealed unsafe partial class MainWindow
             ViewCommand.OpenAtFitWidth => _settings with { DefaultZoom = DefaultZoom.FitWidth },
             ViewCommand.OpenAtFitPage => _settings with { DefaultZoom = DefaultZoom.FitPage },
             ViewCommand.OpenAtActualSize => _settings with { DefaultZoom = DefaultZoom.ActualSize },
+            ViewCommand.ScrollSmoothly or ViewCommand.ScrollAtOnce => _settings with { SmoothScrolling = command == ViewCommand.ScrollSmoothly },
             _ => _settings with { WriteIntoPdf = command == ViewCommand.KeepInPdf },
         });
         ApplyTheme();
@@ -51,8 +52,8 @@ internal sealed unsafe partial class MainWindow
 
     private Zoom StartZoom => _settings.DefaultZoom switch
     {
-        DefaultZoom.FitPage => new Zoom(ZoomMode.FitPage),
+        DefaultZoom.FitWidth => new Zoom(ZoomMode.FitWidth),
         DefaultZoom.ActualSize => Zoom.Custom(1),
-        _ => new Zoom(ZoomMode.FitWidth),
+        _ => new Zoom(ZoomMode.FitPage),
     };
 }

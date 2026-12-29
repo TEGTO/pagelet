@@ -187,6 +187,8 @@ public sealed partial class FootprintTests
 
     private Process Start(string pdf, TempFolder? home = null)
     {
+        // Smooth scrolling waits for the screen, which would be measured instead of the drawing.
+        File.WriteAllText(Path.Combine((home ?? _folder).Path, "settings.json"), """{ "SmoothScrolling": false, "DefaultZoom": "FitWidth" }""");
         var start = new ProcessStartInfo(_exe, [pdf]);
         start.Environment["PAGELET_HOME"] = (home ?? _folder).Path;
         return Process.Start(start)!;

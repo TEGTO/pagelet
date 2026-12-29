@@ -21,7 +21,8 @@ internal static class OptionsPanel
     private static readonly (string Label, (ViewCommand Command, string Text)[] Choices)[] Rows =
     [
         ("Theme", [(ViewCommand.WindowsTheme, "Windows"), (ViewCommand.DarkTheme, "Dark"), (ViewCommand.LightTheme, "Light")]),
-        ("Open PDFs at", [(ViewCommand.OpenAtFitWidth, "Fit width"), (ViewCommand.OpenAtFitPage, "Fit page"), (ViewCommand.OpenAtActualSize, "100%")]),
+        ("Open PDFs at", [(ViewCommand.OpenAtFitPage, "Fit page"), (ViewCommand.OpenAtFitWidth, "Fit width"), (ViewCommand.OpenAtActualSize, "100%")]),
+        ("Scrolling", [(ViewCommand.ScrollSmoothly, "Smooth"), (ViewCommand.ScrollAtOnce, "In steps")]),
         ("Keep changes", [(ViewCommand.KeepInPdf, "In the PDF"), (ViewCommand.KeepOutsidePdf, "Outside the PDF")]),
     ];
 
@@ -98,6 +99,8 @@ internal static class OptionsPanel
         ViewCommand.OpenAtFitWidth => settings.DefaultZoom == DefaultZoom.FitWidth,
         ViewCommand.OpenAtFitPage => settings.DefaultZoom == DefaultZoom.FitPage,
         ViewCommand.OpenAtActualSize => settings.DefaultZoom == DefaultZoom.ActualSize,
+        ViewCommand.ScrollSmoothly => settings.SmoothScrolling,
+        ViewCommand.ScrollAtOnce => !settings.SmoothScrolling,
         ViewCommand.KeepInPdf => settings.WriteIntoPdf,
         ViewCommand.KeepOutsidePdf => !settings.WriteIntoPdf,
         _ => false,

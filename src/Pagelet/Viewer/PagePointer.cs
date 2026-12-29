@@ -9,7 +9,6 @@ internal enum PointerShape
 {
     Arrow,
     Text,
-    OpenHand,
     ClosedHand,
     Link,
     Resize,
@@ -75,7 +74,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         {
             return _drag switch
             {
-                Drag.MovePage => PointerShape.ClosedHand,
+                Drag.MovePage => _moved ? PointerShape.ClosedHand : PointerShape.Arrow,
                 Drag.Draw => PointerShape.Cross,
                 Drag.MoveAnnotation => PointerShape.Move,
                 _ => PointerShape.Text,
@@ -97,7 +96,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
             return PointerShape.Link;
         }
 
-        return text.IsOnText(at) ? PointerShape.Text : PointerShape.OpenHand;
+        return text.IsOnText(at) ? PointerShape.Text : PointerShape.Arrow;
     }
 
     public void Press(Point at, bool extend, TimeSpan time)

@@ -37,7 +37,7 @@ internal static class TopBar
         (ViewCommand.RotateLeft, Button, Group, "Rotate left (Ctrl+Shift+minus)"),
         (ViewCommand.RotateRight, Button, Gap, "Rotate right (Ctrl+Shift+plus)"),
         (ViewCommand.Annotate, Button, Group, "Annotate (F6)"),
-        (ViewCommand.DarkPages, Button, Gap, "Dark pages (D)"),
+        (ViewCommand.DarkPages, Button, Gap, "Dark mode (D)"),
     ];
 
     private static readonly (ViewCommand Command, int Width, int Before, string Tip) OptionsButton = (ViewCommand.Options, Button, Gap, "Options (Ctrl+comma)");

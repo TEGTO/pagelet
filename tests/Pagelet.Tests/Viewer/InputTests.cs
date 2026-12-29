@@ -83,6 +83,8 @@ public sealed class InputTests
 
     [TestCase("150%", 1.5f)]
     [TestCase(" 80 ", 0.8f)]
+    [TestCase("%80", 0.8f)]
+    [TestCase("62,5", 0.625f)]
     [TestCase("abc", null)]
     [TestCase("-5", null)]
     public void ParseZoom_TypedText_ReadsPercent(string text, float? expected) =>

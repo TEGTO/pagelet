@@ -6,7 +6,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// Windows has no hand for moving a page, only the pointing one for links, so both are drawn here.
+// Windows has no hand for moving a page, only the pointing one for links, so it is drawn here.
 internal sealed unsafe class Cursors(float dpiScale) : IDisposable
 {
     private const int Side = 32;
@@ -16,30 +16,17 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
     private const uint White = 0xFFFFFFFF;
 
     // On a 32 x 32 grid: fingers from the little one to the thumb, then the palm.
-    private static readonly PointF[][] Open =
-    [
-        [new(23.5f, 11), new(22, 19)], [new(20, 7.5f), new(19.5f, 17)], [new(16, 6), new(16, 17)], [new(12, 7.5f), new(13, 17)],
-        [new(7.5f, 16), new(12.5f, 22)], .. Palm,
-    ];
-
     private static readonly PointF[][] Closed =
     [
         [new(22.5f, 14.5f), new(22, 19)], [new(19.5f, 13), new(19.5f, 17)], [new(16, 12.5f), new(16, 17)], [new(12.5f, 13), new(13, 17)],
-        [new(10, 18), new(12.5f, 22)], .. Palm,
+        [new(10, 18), new(12.5f, 22)],
+        [new(13, 18), new(22, 18), new(21, 24.5f), new(14, 24.5f), new(13, 18), new(21, 22), new(14, 22)], [new(14, 20), new(21, 20)],
     ];
 
-    private HCURSOR _open;
     private HCURSOR _closed;
-
-    private static PointF[][] Palm => [[new(13, 18), new(22, 18), new(21, 24.5f), new(14, 24.5f), new(13, 18), new(21, 22), new(14, 22)], [new(14, 20), new(21, 20)]];
 
     public HCURSOR Get(PointerShape shape)
     {
-        if (shape == PointerShape.OpenHand && _open.IsNull)
-        {
-            _open = Draw(Open);
-        }
-
         if (shape == PointerShape.ClosedHand && _closed.IsNull)
         {
             _closed = Draw(Closed);
@@ -47,7 +34,6 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
 
         return shape switch
         {
-            PointerShape.OpenHand => _open,
             PointerShape.ClosedHand => _closed,
             PointerShape.Text => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_IBEAM),
             PointerShape.Link => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_HAND),
@@ -60,7 +46,6 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
 
     public void Dispose()
     {
-        PInvoke.DestroyCursor(_open);
         PInvoke.DestroyCursor(_closed);
     }
 

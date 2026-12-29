@@ -14,6 +14,7 @@ internal static class SettingsStore
         json.WriteStartObject();
         json.WriteString(nameof(AppSettings.Theme), settings.Theme.ToString());
         json.WriteString(nameof(AppSettings.DefaultZoom), settings.DefaultZoom.ToString());
+        json.WriteBoolean(nameof(AppSettings.SmoothScrolling), settings.SmoothScrolling);
         json.WriteBoolean(nameof(AppSettings.DarkPages), settings.DarkPages);
         json.WriteBoolean(nameof(AppSettings.ShowSidebar), settings.ShowSidebar);
         json.WriteString(nameof(AppSettings.SidebarPanel), settings.SidebarPanel.ToString());
@@ -48,6 +49,7 @@ internal static class SettingsStore
         {
             Theme = JsonFile.Name<Theme>(json, nameof(AppSettings.Theme)) ?? defaults.Theme,
             DefaultZoom = JsonFile.Name<DefaultZoom>(json, nameof(AppSettings.DefaultZoom)) ?? defaults.DefaultZoom,
+            SmoothScrolling = JsonFile.Flag(json, nameof(AppSettings.SmoothScrolling)) ?? defaults.SmoothScrolling,
             DarkPages = JsonFile.Flag(json, nameof(AppSettings.DarkPages)) ?? defaults.DarkPages,
             ShowSidebar = JsonFile.Flag(json, nameof(AppSettings.ShowSidebar)) ?? defaults.ShowSidebar,
             SidebarPanel = JsonFile.Name<SidebarPanel>(json, nameof(AppSettings.SidebarPanel)) ?? defaults.SidebarPanel,

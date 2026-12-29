@@ -151,7 +151,13 @@ internal sealed class DocumentWorker : IDisposable
         {
             for (var page = selection.Start.Page; page <= selection.End.Page; page++)
             {
-                PointF[] corners = [.. ReadText(document, page)!.Boxes(selection.On(page)).SelectMany(b => new[] { b.Location, new PointF(b.Right, b.Bottom) })];
+                PageText? read;
+                while ((read = ReadText(document, page)) == null)
+                {
+                    document.AllowRender(); // a new request interrupted the reading, but an edit is never left half done
+                }
+
+                PointF[] corners = [.. read.Boxes(selection.On(page)).SelectMany(b => new[] { b.Location, new PointF(b.Right, b.Bottom) })];
                 if (corners.Length > 0)
                 {
                     document.Add(new NewAnnotation(kind, page, corners, color, Text: text));

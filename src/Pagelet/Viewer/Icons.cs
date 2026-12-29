@@ -104,6 +104,7 @@ internal static class Icons
         [ViewCommand.Copy] = Sheets,
         [ViewCommand.Open] = Plus,
         [ViewCommand.CloseTab] = Cross,
+        [ViewCommand.CloseNotice] = Cross,
         [ViewCommand.ToggleSidebar] = SidePanel,
         [ViewCommand.ShowContents] = List,
         [ViewCommand.ShowThumbnails] = Previews,

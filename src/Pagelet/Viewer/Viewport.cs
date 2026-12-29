@@ -6,7 +6,12 @@ namespace Pagelet.Viewer;
 // What part of the document is on screen: scroll position, zoom and rotation. Points are relative to the page area.
 internal sealed class Viewport
 {
+    // Most of a glide is over after three times this long.
+    private static readonly TimeSpan GlideTime = TimeSpan.FromMilliseconds(35);
+
     private SizeF[] _pages = [];
+    private (double X, double Y)? _target;
+    private TimeSpan _glidedAt;
     private float _pixelsPerPoint = 96 / 72f;
 
     public Viewport() => Layout = Build();
@@ -22,6 +27,8 @@ internal sealed class Viewport
     public double X { get; private set; }
 
     public double Y { get; private set; }
+
+    public bool IsGliding => _target != null;
 
     public bool IsEmpty => _pages.Length == 0;
 
@@ -75,11 +82,47 @@ internal sealed class Viewport
 
     public void ScrollBy(double x, double y) => ScrollTo(X + x, Y + y);
 
+    // Scrolls over the next few frames; Glide moves it on. More of them add up.
+    public void GlideBy(double x, double y, TimeSpan now)
+    {
+        if (_target == null)
+        {
+            _glidedAt = now;
+        }
+
+        var (fromX, fromY) = _target ?? (X, Y);
+        _target = Limit(fromX + x, fromY + y);
+    }
+
+    public void Glide(TimeSpan now)
+    {
+        if (_target is not var (x, y))
+        {
+            return;
+        }
+
+        var left = Math.Exp(-((now - _glidedAt) / GlideTime));
+        double leftX = (x - X) * left, leftY = (y - Y) * left;
+        if (Math.Abs(leftX) < 0.5 && Math.Abs(leftY) < 0.5)
+        {
+            ScrollTo(x, y);
+            return;
+        }
+
+        (X, Y, _glidedAt) = (x - leftX, y - leftY, now);
+    }
+
+    public void Stop() => _target = null;
+
+    // Any other way of moving ends a glide.
     public void ScrollTo(double x, double y)
     {
-        X = Math.Clamp(x, 0, Layout.Width - Size.Width);
-        Y = IsEmpty ? 0 : Math.Clamp(y, 0, Math.Max(0, Layout.Height - Size.Height));
+        Stop();
+        (X, Y) = Limit(x, y);
     }
+
+    private (double X, double Y) Limit(double x, double y) =>
+        (Math.Clamp(x, 0, Layout.Width - Size.Width), IsEmpty ? 0 : Math.Clamp(y, 0, Math.Max(0, Layout.Height - Size.Height)));
 
     // Where a page is on screen.
     public Rectangle Bounds(int page)

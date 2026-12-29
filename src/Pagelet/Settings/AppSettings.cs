@@ -29,7 +29,9 @@ internal sealed record AppSettings
     public Theme Theme { get; init; } = Theme.Windows;
 
     // For a PDF that was not open before.
-    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitWidth;
+    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitPage;
+
+    public bool SmoothScrolling { get; init; } = true;
 
     public bool DarkPages { get; init; }
 
