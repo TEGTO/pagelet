@@ -1,6 +1,6 @@
+using Pagelet.Native;
 using System.Diagnostics;
 using System.Drawing;
-using Pagelet.Native;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.DataExchange;
@@ -93,7 +93,7 @@ internal sealed unsafe class SingleInstance : IDisposable
     {
         uint process;
         _ = PInvoke.GetWindowThreadProcessId(receiver, &process);
-        PInvoke.AllowSetForegroundWindow(process); // only the copy the user just started may pass this on
+        _ = PInvoke.AllowSetForegroundWindow(process); // only the copy the user just started may pass this on
         fixed (char* start = text)
         {
             var data = new COPYDATASTRUCT { dwData = OpenFiles, cbData = (uint)(text.Length * sizeof(char)), lpData = start };

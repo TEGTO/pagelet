@@ -1,11 +1,11 @@
-using System.Diagnostics;
-using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Navigation;
 using Pagelet.Saving;
 using Pagelet.Search;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Diagnostics;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Document;
 
@@ -80,7 +80,7 @@ public sealed class DocumentWorkerTests
     public void Want_NewWishesWhileRendering_InterruptsTheOldRender()
     {
         using var worker = Open(TestPdf.SlowPage());
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         worker.Want([Request(FirstPage)]);
         Assert.That(SpinWait.SpinUntil(() => worker.IsRendering, Timeout), Is.True);
 
@@ -99,7 +99,7 @@ public sealed class DocumentWorkerTests
     public void Want_InterruptedTileWantedAgain_StillDeliversIt()
     {
         using var worker = Open(TestPdf.Drawing());
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         worker.Want([Request(FirstPage)]);
         Assert.That(SpinWait.SpinUntil(() => worker.IsRendering, Timeout), Is.True);
 
@@ -138,7 +138,7 @@ public sealed class DocumentWorkerTests
     public void Search_FromTheMiddle_GoesAroundTheDocument()
     {
         using var worker = Open(TestPdf.WithPages(4, "needle"));
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         var query = new SearchQuery("needle", MatchCase: false, FromPage: 2);
 
         worker.Search(query);
@@ -155,7 +155,7 @@ public sealed class DocumentWorkerTests
     public void Search_NewText_StopsTheOldSearch()
     {
         using var worker = Open(TestPdf.ForBenchmark(1000));
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         var old = new SearchQuery("fox", MatchCase: false, FromPage: 0);
 
         worker.Search(old);
@@ -169,7 +169,7 @@ public sealed class DocumentWorkerTests
     public void Search_PageThatTakesSeconds_DoesNotDelayATile()
     {
         using var worker = Open(TestPdf.SlowPage());
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         worker.Search(new SearchQuery("quick", MatchCase: false, FromPage: 0));
 
         var clock = Stopwatch.StartNew();
@@ -183,14 +183,14 @@ public sealed class DocumentWorkerTests
     public void Search_Interrupted_StillFindsEverything()
     {
         using var worker = Open(TestPdf.ForBenchmark(300));
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         worker.Search(new SearchQuery("line 44:", MatchCase: false, FromPage: 0));
 
         var events = new List<DocumentEvent>();
         for (var i = 0; i < 50; i++)
         {
             worker.Want([Request(FirstPage with { Page = i })]);
-            SpinWait.SpinUntil(() => false, 1);
+            _ = SpinWait.SpinUntil(() => false, 1);
             events.AddRange(worker.Collect());
         }
 
@@ -211,7 +211,7 @@ public sealed class DocumentWorkerTests
     public void Dispose_WhileRendering_DoesNotWaitForTheRender()
     {
         var worker = Open(TestPdf.SlowPage());
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
         worker.Want([Request(FirstPage)]);
         Assert.That(SpinWait.SpinUntil(() => worker.IsRendering, Timeout), Is.True);
 
@@ -247,7 +247,7 @@ public sealed class DocumentWorkerTests
 
         worker.FreePictures();
         worker.ReadContents();
-        CollectUntil<ContentsRead>(worker);
+        _ = CollectUntil<ContentsRead>(worker);
         worker.Want([Request(FirstPage)]);
         using var image = CollectUntil<TileRendered>(worker).OfType<TileRendered>().Single().Image;
 
@@ -270,7 +270,7 @@ public sealed class DocumentWorkerTests
     public void FileReplaced_ByAnotherProgram_IsReported()
     {
         using var worker = Open(TestPdf.WithPages(1));
-        CollectUntil<PagesMeasured>(worker);
+        _ = CollectUntil<PagesMeasured>(worker);
 
         File.Replace(_folder.Write("new.pdf", TestPdf.WithPages(2)), Path.Combine(_folder.Path, "a.pdf"), null);
 

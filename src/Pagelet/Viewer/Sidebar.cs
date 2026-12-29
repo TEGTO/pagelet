@@ -1,9 +1,9 @@
-using System.Drawing;
-using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Settings;
+using System.Drawing;
+using System.Globalization;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
@@ -42,7 +42,7 @@ internal sealed class Sidebar
             SidebarPanel.Contents => (view.Contents?.RowCount ?? 0, EntryHeight),
             SidebarPanel.Bookmarks => (view.Bookmarks.Count, NoteHeight),
             SidebarPanel.Notes => (view.NoteList.Rows(view.Annotations.All).Count, NoteHeight),
-            _ => (view.Viewport.Layout.PageCount, PreviewHeight + LabelHeight + PreviewGap),
+            SidebarPanel.Thumbnails or _ => (view.Viewport.Layout.PageCount, PreviewHeight + LabelHeight + PreviewGap),
         };
         Rows.Layout(rows, Scaled(height), ListArea.Height);
     }
@@ -52,7 +52,7 @@ internal sealed class Sidebar
         SidebarPanel.Contents => _view.ContentsRows,
         SidebarPanel.Bookmarks => _view.BookmarkRows,
         SidebarPanel.Notes => _view.NoteRows,
-        _ => _view.ThumbnailRows,
+        SidebarPanel.Thumbnails or _ => _view.ThumbnailRows,
     };
 
     public Rectangle ListArea => Rectangle.FromLTRB(_area.Left, Math.Min(_area.Top + Scaled(HeaderHeight), _area.Bottom), _area.Right, _area.Bottom);
@@ -145,7 +145,7 @@ internal sealed class Sidebar
         {
             SidebarPanel.Bookmarks => CanEdit,
             SidebarPanel.Notes => NoteItems[row].Note is { } note && CanDelete(note),
-            _ => false,
+            SidebarPanel.Contents or SidebarPanel.Thumbnails or _ => false,
         };
         return canDelete ? ViewCommand.Delete : null;
     }
@@ -214,7 +214,7 @@ internal sealed class Sidebar
                 SidebarPanel.Contents => ViewCommand.ShowContents,
                 SidebarPanel.Bookmarks => ViewCommand.ShowBookmarks,
                 SidebarPanel.Notes => ViewCommand.ShowNotes,
-                _ => ViewCommand.ShowThumbnails,
+                SidebarPanel.Thumbnails or _ => ViewCommand.ShowThumbnails,
             };
             Icons.Draw(command, frame.Pixels(), frame.Size.Width, area, bounds, dpiScale, isActive ? palette.Accent : palette.Icon);
         }

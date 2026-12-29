@@ -1,11 +1,11 @@
-using System.Drawing;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Selection;
+using System.Drawing;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Pagelet.Document;
 

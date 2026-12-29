@@ -30,7 +30,7 @@ internal static class JsonFile
     // Written next to the target, then swapped in, so a crash mid-write never leaves a truncated file.
     public static void Save(string path, string text)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
         File.WriteAllText(temporary, text);
         File.Move(temporary, path, overwrite: true);

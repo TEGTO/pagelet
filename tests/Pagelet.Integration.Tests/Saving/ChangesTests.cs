@@ -1,8 +1,8 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Saving;
 using Pagelet.Tests.Shared;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Saving;
 
@@ -40,11 +40,11 @@ public sealed class ChangesTests
             Note();
         }
 
-        document.Undo(redo: false);
+        _ = document.Undo(redo: false);
         Note();
-        document.Undo(redo: false);
+        _ = document.Undo(redo: false);
         Note();
-        document.Undo(redo: true);
+        _ = document.Undo(redo: true);
         Note();
         document.Edit(0, 0, () => document.AddBookmark("Mark", 0, 0));
         Note();
@@ -147,9 +147,9 @@ public sealed class ChangesTests
         Add(document, "One");
 
         PdfSaver.SaveCopy(document, copy);
-        document.Undo(redo: false);
-        document.Undo(redo: true);
-        document.Undo(redo: false);
+        _ = document.Undo(redo: false);
+        _ = document.Undo(redo: true);
+        _ = document.Undo(redo: false);
         Add(document, "Two");
         PdfSaver.Save(document);
 
@@ -221,7 +221,7 @@ public sealed class ChangesTests
         }
 
         var afterAll = document.ReadContents();
-        document.Undo(redo: false);
+        _ = document.Undo(redo: false);
 
         using (Assert.EnterMultipleScope())
         {

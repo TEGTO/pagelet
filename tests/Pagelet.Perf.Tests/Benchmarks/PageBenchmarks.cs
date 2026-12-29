@@ -1,8 +1,8 @@
-using System.Drawing;
 using BenchmarkDotNet.Attributes;
 using Pagelet.Document;
 using Pagelet.Search;
 using Pagelet.Tests.Shared;
+using System.Drawing;
 
 namespace Pagelet.Perf.Tests.Benchmarks;
 

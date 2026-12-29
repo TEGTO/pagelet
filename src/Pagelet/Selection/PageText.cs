@@ -115,7 +115,7 @@ internal sealed class PageText
         {
             if (!IsLineEnd(Letters[i]))
             {
-                text.Append(Letters[i]);
+                _ = text.Append(Letters[i]);
             }
             else if (i + 1 < end)
             {
@@ -132,7 +132,7 @@ internal sealed class PageText
         && char.IsLetter(letters[lineEnd - 2]) && char.IsLower(letters[lineEnd + 1]);
 
     // Chinese and Japanese put no space between words, so none belongs where a line wraps.
-    public static bool WrapsWithoutSpace(string letters, int lineEnd) => lineEnd > 0 && letters[lineEnd - 1] is >= '\u2E80' and < '\uAC00' or >= '\uF900' and < '\uFFEF';
+    public static bool WrapsWithoutSpace(string letters, int lineEnd) => lineEnd > 0 && letters[lineEnd - 1] is (>= '\u2E80' and < '\uAC00') or (>= '\uF900' and < '\uFFEF');
 
     private void EndLine(StringBuilder text, int lineEnd)
     {
@@ -147,13 +147,15 @@ internal sealed class PageText
                 text.Length--;
                 break;
             case Join.Paragraph when !WrapsWithoutSpace(Letters, lineEnd):
-                text.Append(' ');
+                _ = text.Append(' ');
                 break;
             case Join.Cell:
-                text.Append('\t');
+                _ = text.Append('\t');
                 break;
             case Join.None:
-                text.Append("\r\n");
+                _ = text.Append("\r\n");
+                break;
+            default:
                 break;
         }
     }

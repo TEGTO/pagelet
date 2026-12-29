@@ -51,7 +51,7 @@ internal sealed unsafe class BarToolTips : IDisposable
                 rect = new RECT(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom),
                 lpszText = start,
             };
-            PInvoke.SendMessage(_handle, message, 0, (nint)(&tool));
+            _ = PInvoke.SendMessage(_handle, message, 0, (nint)(&tool));
         }
     }
 }

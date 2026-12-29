@@ -1,12 +1,12 @@
-using System.Drawing;
 using Pagelet.Native;
+using System.Drawing;
 using Windows.Win32;
 
 namespace Pagelet.Viewer;
 
 // The middle button: the pages move on their own, faster the further the mouse is from where it was pressed.
 // A click keeps them moving until the next one; holding the button ends it on release.
-internal sealed unsafe partial class MainWindow
+internal sealed partial class MainWindow
 {
     private const float Rest = 12;
     private const float Speed = 0.9f;
@@ -41,8 +41,8 @@ internal sealed unsafe partial class MainWindow
         {
             view.Viewport.Stop();
             (_autoScrollFrom, _mouse) = (at, at);
-            PInvoke.SetCapture(Handle);
-            UpdateHover();
+            _ = PInvoke.SetCapture(Handle);
+            _ = UpdateHover();
             Redraw();
         }
     }
@@ -51,7 +51,7 @@ internal sealed unsafe partial class MainWindow
     {
         if (!AutoScrollSpeed.IsEmpty)
         {
-            EndAutoScroll();
+            _ = EndAutoScroll();
         }
     }
 
@@ -64,7 +64,7 @@ internal sealed unsafe partial class MainWindow
         }
 
         _autoScrollFrom = null;
-        PInvoke.ReleaseCapture();
+        _ = PInvoke.ReleaseCapture();
         Redraw();
         return true;
     }

@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Viewer;
+using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -82,7 +82,7 @@ internal sealed unsafe class DibSurface : IDisposable
     {
         return Channel(16) | Channel(8) | Channel(0);
 
-        uint Channel(int shift) => ((a >> shift) & 0xFF) * ((b >> shift) & 0xFF) / 255 << shift;
+        uint Channel(int shift) => (((a >> shift) & 0xFF) * ((b >> shift) & 0xFF) / 255) << shift;
     }
 
     // Stretches a whole image over the target, or copies it when the sizes match. Only pixels inside the clip change.
@@ -147,9 +147,9 @@ internal sealed unsafe class DibSurface : IDisposable
         }
 
         _disposed = true;
-        PInvoke.SelectObject(Dc, _previous);
-        PInvoke.DeleteDC(Dc);
-        PInvoke.DeleteObject(new HGDIOBJ(_bitmap.Value));
+        _ = PInvoke.SelectObject(Dc, _previous);
+        _ = PInvoke.DeleteDC(Dc);
+        _ = PInvoke.DeleteObject(new HGDIOBJ(_bitmap.Value));
     }
 
     private static BITMAPINFO Describe(Size size) => new()

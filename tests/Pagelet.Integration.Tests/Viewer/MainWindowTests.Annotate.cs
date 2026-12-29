@@ -1,13 +1,12 @@
-using System.Diagnostics;
-using System.Drawing;
-using System.Runtime.InteropServices;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Native;
-using Pagelet.Selection;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
 
 namespace Pagelet.Integration.Tests.Viewer;
 
@@ -99,13 +98,13 @@ public sealed partial class MainWindowTests
         Key('N');
         Drag(OnPage(0, 400, 300), OnPage(0, 400, 300));
         Type("First\rsecond");
-        SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         WaitForNotes(1);
         var text = Notes.On(0)[0].Text;
         Key((int)VkEscape);
 
         var icon = OnPage(0, 410, 310);
-        SendMessageW(_window.Handle, WmMouseMove, 0, At(icon));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(icon));
         var withBubble = PagePixels().ToArray();
         Drag(icon, icon);
         Type("!");
@@ -113,7 +112,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Notes.On(0)[0].Text.EndsWith('!'));
         Drag(icon, icon);
         Type("?");
-        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkEscape, 0);
         Pump();
 
         using (Assert.EnterMultipleScope())
@@ -144,8 +143,8 @@ public sealed partial class MainWindowTests
 
         Key('N');
         Type("Why?");
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 400, 400)));
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(OnPage(0, 400, 400)));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 400, 400)));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(OnPage(0, 400, 400)));
         WaitForNotes(1);
 
         Assert.That((Notes.On(0)[0].Kind, Notes.On(0)[0].Text), Is.EqualTo((AnnotationKind.Highlight, "Why?")));
@@ -384,7 +383,7 @@ public sealed partial class MainWindowTests
         Type("Why?");
         Click(ViewCommand.CloseNote);
         WaitForNotes(1);
-        SendMessageW(_window.Handle, WmMouseMove, 0, At(OnPage(0, 500, 600)));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(OnPage(0, 500, 600)));
         var end = Notes.On(0)[0].Lines[^1][1];
         var mark = OnPage(0, end.X, Notes.On(0)[0].Lines[^1][0].Y) + new Size(2, -2);
         var shape = ShapeAt(mark);
@@ -454,11 +453,11 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
         Key('P');
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 300, 300)));
-        SendMessageW(_window.Handle, WmMouseMove, 1, At(OnPage(0, 350, 350)));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 300, 300)));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 1, At(OnPage(0, 350, 350)));
 
         Key((int)VkEscape);
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(OnPage(0, 350, 350)));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(OnPage(0, 350, 350)));
         Pump();
 
         using (Assert.EnterMultipleScope())
@@ -544,7 +543,7 @@ public sealed partial class MainWindowTests
         var stillThere = IsWindow(_window.Handle);
 
         _answer = SaveChoice.Save;
-        SendMessageW(_window.Handle, WmClose, 0, 0);
+        _ = SendMessageW(_window.Handle, WmClose, 0, 0);
         PumpUntil(() => !IsWindow(_window.Handle));
 
         using (Assert.EnterMultipleScope())
@@ -575,7 +574,7 @@ public sealed partial class MainWindowTests
         var view = _window.View;
         AddRectangle();
 
-        _folder.Write("a.pdf", TestPdf.WithPages(7));
+        _ = _folder.Write("a.pdf", TestPdf.WithPages(7));
         PumpUntil(() => _window.View!.Notice != null);
         _answer = SaveChoice.Save;
         WithKey(VkControl, () => Key('W'));
@@ -661,8 +660,11 @@ public sealed partial class MainWindowTests
         Click(ViewCommand.ShowNotes);
         PumpUntil(() => Notes.IsListed);
 
-        Assert.That(Notes.All, Is.Empty);
-        Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(3));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Notes.All, Is.Empty);
+            Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(3));
+        }
     }
 
     [Test]
@@ -715,7 +717,7 @@ public sealed partial class MainWindowTests
     {
         Click(ViewCommand.EditWidth);
         Type(points);
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
     }
 
     private void WaitForNotes(int count) => PumpUntil(() => Notes.On(0).Length == count && _window.View!.IsSettled && Notes.Draft == null);

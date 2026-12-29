@@ -20,6 +20,8 @@ internal static class InstallerHooks
                 case "uninstall":
                     entry.Unregister();
                     break;
+                default:
+                    break;
             }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)

@@ -1,10 +1,10 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Selection;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Drawing;
 using Windows.Win32.Foundation;
 
 namespace Pagelet.Integration.Tests.Viewer;
@@ -38,7 +38,7 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
 
-        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, -1);
+        _ = SendMessageW(_window.Handle, WmContextMenu, _window.Handle, -1);
 
         Assert.That(_menu, Has.Member("Add bookmark"));
     }
@@ -129,11 +129,11 @@ public sealed partial class MainWindowTests
         for (var i = 0; i < 3; i++)
         {
             shown.Add(Viewport.VisiblePages);
-            SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+            _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         }
 
         PumpUntil(() => _window.View!.IsSettled);
-        SendMessageW(_window.Handle, WmMouseWheel, 120 << 16, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, 120 << 16, 0);
         shown.Add(Viewport.VisiblePages);
 
         Assert.That(shown, Is.EqualTo([(0, 0), (1, 1), (2, 2), (1, 1)]));
@@ -255,7 +255,7 @@ public sealed partial class MainWindowTests
         WithKey(VkControl, () => Key('G'));
         var typing = _window.PageArea().Top;
         Type("7");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         using (Assert.EnterMultipleScope())
         {
@@ -308,8 +308,8 @@ public sealed partial class MainWindowTests
         MiddleClick(from);
         var near = MovedIn200Milliseconds(40);
         var far = MovedIn200Milliseconds(300);
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(from));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(from));
         var after = MovedIn200Milliseconds(300);
 
         using (Assert.EnterMultipleScope())
@@ -324,8 +324,8 @@ public sealed partial class MainWindowTests
             var (start, clock) = (Viewport.Y, System.Diagnostics.Stopwatch.StartNew());
             while (clock.ElapsedMilliseconds < 200)
             {
-                SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, distance)));
-                RedrawWindow(_window.Handle, 0, 0, InvalidateAndUpdateNow);
+                _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, distance)));
+                _ = RedrawWindow(_window.Handle, 0, 0, InvalidateAndUpdateNow);
             }
 
             return Viewport.Y - start;
@@ -338,18 +338,18 @@ public sealed partial class MainWindowTests
         Open(TestPdf.WithPages(50));
         var from = OnPage(0, 300, 100);
 
-        SendMessageW(_window.Handle, WmMiddleDown, 0, At(from));
-        SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, 200)));
+        _ = SendMessageW(_window.Handle, WmMiddleDown, 0, At(from));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, 200)));
         var during = _window.Shape;
-        SendMessageW(_window.Handle, WmMiddleUp, 0, At(from + new Size(0, 200)));
+        _ = SendMessageW(_window.Handle, WmMiddleUp, 0, At(from + new Size(0, 200)));
 
         Assert.That((during, ShapeAt(from) == PointerShape.Move), Is.EqualTo((PointerShape.Move, false)));
     }
 
     private void MiddleClick(Point at)
     {
-        SendMessageW(_window.Handle, WmMiddleDown, 0, At(at));
-        SendMessageW(_window.Handle, WmMiddleUp, 0, At(at));
+        _ = SendMessageW(_window.Handle, WmMiddleDown, 0, At(at));
+        _ = SendMessageW(_window.Handle, WmMiddleUp, 0, At(at));
     }
 
     private void ChooseMode(string mode)
@@ -391,9 +391,9 @@ public sealed partial class MainWindowTests
     public void Menu_OutsideThePagesOrWithoutAPdf_StaysClosed()
     {
         _window.Show();
-        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(300, 300)));
+        _ = SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(300, 300)));
         OpenArticle();
-        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(5, _window.PageArea().Top - 5)));
+        _ = SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(5, _window.PageArea().Top - 5)));
 
         Assert.That(_menu, Is.Empty);
     }
@@ -441,14 +441,14 @@ public sealed partial class MainWindowTests
     public void Wheel_Smooth_ReachesTheSamePlaceOverSeveralFrames()
     {
         Open(TestPdf.WithPages(5));
-        SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         var step = Viewport.Y;
         Viewport.ScrollTo(0, 0);
         Click(ViewCommand.Options);
         Click(ViewCommand.ToggleSmoothScrolling);
         Key((int)VkEscape);
 
-        SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         var atOnce = Viewport.Y;
         PumpUntil(() => !Viewport.IsGliding);
 
@@ -466,11 +466,11 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(1));
         Click(ViewCommand.EditZoom);
-        SendMessageW(Editor, WmLeftDown, 1, (5 << 16) | 20);
-        SendMessageW(Editor, WmLeftUp, 0, (5 << 16) | 20);
+        _ = SendMessageW(Editor, WmLeftDown, 1, (5 << 16) | 20);
+        _ = SendMessageW(Editor, WmLeftUp, 0, (5 << 16) | 20);
 
         Type("80");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentFactor, Is.EqualTo(0.8f).Within(0.001));
     }
@@ -493,7 +493,7 @@ public sealed partial class MainWindowTests
     private void Choose(string item, Point at)
     {
         _choice = item;
-        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(at));
+        _ = SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(at));
         Pump();
     }
 

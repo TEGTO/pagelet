@@ -1,11 +1,11 @@
-using System.Drawing;
 using Pagelet.App;
 using Pagelet.Native;
 using Pagelet.Settings;
+using System.Drawing;
 
 namespace Pagelet.Viewer;
 
-internal sealed unsafe partial class MainWindow
+internal sealed partial class MainWindow
 {
     private bool _showsOptions;
 
@@ -35,6 +35,8 @@ internal sealed unsafe partial class MainWindow
             case ViewCommand.EditAuthor:
                 Edit(command, OptionsPanel.AuthorOf(_settings), SetAuthor, acceptsOnLeaving: true);
                 return;
+            default:
+                break;
         }
 
         Change(command switch
@@ -72,6 +74,6 @@ internal sealed unsafe partial class MainWindow
     {
         DefaultZoom.FitWidth => new Zoom(ZoomMode.FitWidth),
         DefaultZoom.ActualSize => Zoom.Custom(1),
-        _ => new Zoom(ZoomMode.FitPage),
+        DefaultZoom.FitPage or _ => new Zoom(ZoomMode.FitPage),
     };
 }

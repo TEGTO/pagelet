@@ -9,8 +9,8 @@ internal static class MessageLoop
     {
         while (PInvoke.GetMessage(out var msg, default, 0, 0) > 0)
         {
-            PInvoke.TranslateMessage(msg);
-            PInvoke.DispatchMessage(msg);
+            _ = PInvoke.TranslateMessage(msg);
+            _ = PInvoke.DispatchMessage(msg);
         }
     }
 }

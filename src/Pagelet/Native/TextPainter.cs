@@ -20,9 +20,9 @@ internal sealed unsafe class TextPainter(float scale, float size = TextPainter.I
         {
             var dc = PInvoke.CreateCompatibleDC(HDC.Null);
             var previous = PInvoke.SelectObject(dc, new HGDIOBJ(Font.Value));
-            PInvoke.GetTextMetrics(dc, out var metrics);
-            PInvoke.SelectObject(dc, previous);
-            PInvoke.DeleteDC(dc);
+            _ = PInvoke.GetTextMetrics(dc, out var metrics);
+            _ = PInvoke.SelectObject(dc, previous);
+            _ = PInvoke.DeleteDC(dc);
             return metrics.tmHeight;
         }
     }
@@ -44,23 +44,23 @@ internal sealed unsafe class TextPainter(float scale, float size = TextPainter.I
             _ = PInvoke.DrawText(dc, start, text.Length, &box, Wrapped | DRAW_TEXT_FORMAT.DT_CALCRECT);
         }
 
-        PInvoke.SelectObject(dc, previous);
-        PInvoke.DeleteDC(dc);
+        _ = PInvoke.SelectObject(dc, previous);
+        _ = PInvoke.DeleteDC(dc);
         return new Size(box.Width, box.Height);
     }
 
     private void Paint(HDC dc, string text, Rectangle bounds, uint color, DRAW_TEXT_FORMAT format)
     {
         var previous = PInvoke.SelectObject(dc, new HGDIOBJ(Font.Value));
-        PInvoke.SetBkMode(dc, BACKGROUND_MODE.TRANSPARENT);
-        PInvoke.SetTextColor(dc, ColorRef(color));
+        _ = PInvoke.SetBkMode(dc, BACKGROUND_MODE.TRANSPARENT);
+        _ = PInvoke.SetTextColor(dc, ColorRef(color));
         var box = new RECT(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
         fixed (char* start = text)
         {
             _ = PInvoke.DrawText(dc, start, text.Length, &box, format);
         }
 
-        PInvoke.SelectObject(dc, previous);
+        _ = PInvoke.SelectObject(dc, previous);
     }
 
     public int Width(HDC dc, string text)
@@ -69,10 +69,10 @@ internal sealed unsafe class TextPainter(float scale, float size = TextPainter.I
         SIZE extent;
         fixed (char* start = text)
         {
-            PInvoke.GetTextExtentPoint32W(dc, start, text.Length, &extent);
+            _ = PInvoke.GetTextExtentPoint32W(dc, start, text.Length, &extent);
         }
 
-        PInvoke.SelectObject(dc, previous);
+        _ = PInvoke.SelectObject(dc, previous);
         return extent.cx;
     }
 

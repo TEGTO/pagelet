@@ -1,11 +1,9 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Document;
-using Pagelet.Native;
-using Pagelet.Saving;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Viewer;
 
@@ -108,7 +106,7 @@ public sealed partial class MainWindowTests
 
         ViewCommand? HoveredAt(int fromRight)
         {
-            SendMessageW(_window.Handle, WmMouseMove, 0, At(BookmarkRow(fromRight)));
+            _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(BookmarkRow(fromRight)));
             return _window.Hovered;
         }
     }
@@ -128,10 +126,10 @@ public sealed partial class MainWindowTests
         var shown = Viewport.CurrentPage;
         Drag(BookmarkRow(60), BookmarkRow(60));
         Type("!");
-        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkEscape, 0);
         Drag(BookmarkRow(60), BookmarkRow(60));
-        SetWindowTextW(Editor, "Мітка");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SetWindowTextW(Editor, "Мітка");
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
         PumpUntil(() => BookmarkTitles is ["Мітка"]);
         Drag(BookmarkRow(25), BookmarkRow(25));
         PumpUntil(() => BookmarkTitles.Length == 0);
@@ -153,7 +151,7 @@ public sealed partial class MainWindowTests
         PressBookmark(1);
 
         Drag(BookmarkRow(60), BookmarkRow(60));
-        SetWindowTextW(Editor, "Start");
+        _ = SetWindowTextW(Editor, "Start");
         Drag(OnPage(0, 300, 300), OnPage(0, 300, 300));
 
         Assert.That(() => PumpUntil(() => BookmarkTitles is ["Start"]), Throws.Nothing);

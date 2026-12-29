@@ -31,12 +31,12 @@ internal static unsafe class ContextMenu
             };
             fixed (char* text = $"{items[i]?.Text}\t{items[i]?.Keys}")
             {
-                PInvoke.AppendMenu(menu, flags, (nuint)(i + 1), text);
+                _ = PInvoke.AppendMenu(menu, flags, (nuint)(i + 1), text);
             }
         }
 
         var chosen = PInvoke.TrackPopupMenuEx(menu, (uint)(TRACK_POPUP_MENU_FLAGS.TPM_RETURNCMD | TRACK_POPUP_MENU_FLAGS.TPM_RIGHTBUTTON), at.X, at.Y, owner, null).Value;
-        PInvoke.DestroyMenu(menu);
+        _ = PInvoke.DestroyMenu(menu);
         return chosen == 0 ? null : items[chosen - 1];
     }
 
@@ -53,7 +53,7 @@ internal static unsafe class ContextMenu
         var flush = PInvoke.GetProcAddress(library, new PCSTR((byte*)FlushMenuThemes));
         if (!set.IsNull && !flush.IsNull)
         {
-            ((delegate* unmanaged[Stdcall]<int, int>)set.Value)(isDark ? ForceDark : ForceLight);
+            _ = ((delegate* unmanaged[Stdcall]<int, int>)set.Value)(isDark ? ForceDark : ForceLight);
             ((delegate* unmanaged[Stdcall]<void>)flush.Value)();
         }
     }

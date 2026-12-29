@@ -1,12 +1,12 @@
-using System.Drawing;
-using System.Globalization;
-using System.Text;
 using Pagelet.Annotations;
 using Pagelet.Navigation;
 using Pagelet.Saving;
 using Pagelet.Search;
 using Pagelet.Selection;
 using Pagelet.Viewer;
+using System.Drawing;
+using System.Globalization;
+using System.Text;
 
 namespace Pagelet.Document;
 
@@ -328,7 +328,7 @@ internal sealed class DocumentWorker : IDisposable
 
             while (Next() is { } work)
             {
-                work(_document!);
+                work(_document);
             }
         }
         catch (PdfException ex)
@@ -381,7 +381,7 @@ internal sealed class DocumentWorker : IDisposable
         }
 
         // Moved away, or the next change would overwrite what might still be rescued.
-        Try(() => File.Move(kept, kept + ".unreadable", overwrite: true));
+        _ = Try(() => File.Move(kept, kept + ".unreadable", overwrite: true));
         Finish(new Noticed("The annotations Pagelet kept for this PDF can't be read."));
         return PdfDocument.Open(_path, _password);
     }
@@ -450,7 +450,7 @@ internal sealed class DocumentWorker : IDisposable
             (_current, _currentJob, _interrupted) = (null, null, false);
             while (!_stopping && _edits.Count == 0 && _wanted.Count == 0 && Array.TrueForAll(_jobs, j => j == null))
             {
-                Monitor.Wait(_gate);
+                _ = Monitor.Wait(_gate);
             }
 
             if (_stopping)
@@ -694,7 +694,7 @@ internal sealed class DocumentWorker : IDisposable
             _watch!.Accept();
             if (_keptIn != null)
             {
-                Try(() => ChangeStore.Delete(_keptIn)); // a leftover only fits the PDF as it was
+                _ = Try(() => ChangeStore.Delete(_keptIn)); // a leftover only fits the PDF as it was
                 _keptIn = null;
             }
 
@@ -730,7 +730,7 @@ internal sealed class DocumentWorker : IDisposable
             }
 
             var part = text.Copy(selection.On(page));
-            copied.Append(copied.Length > 0 && part.Length > 0 ? "\r\n" : string.Empty).Append(part);
+            _ = copied.Append(copied.Length > 0 && part.Length > 0 ? "\r\n" : string.Empty).Append(part);
             yield return true;
         }
 
@@ -826,7 +826,7 @@ internal sealed class DocumentWorker : IDisposable
         {
             if (isWork && _current != null)
             {
-                _wanted.Remove(_current); // finished in spite of an interruption
+                _ = _wanted.Remove(_current); // finished in spite of an interruption
                 _current = null;
             }
 

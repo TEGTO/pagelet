@@ -1,11 +1,11 @@
-using System.Diagnostics;
-using System.Drawing;
-using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Saving;
 using Pagelet.Settings;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
@@ -99,7 +99,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
         _text = new TextPainter(_dpiScale);
         _cursors = new Cursors(_dpiScale);
-        PInvoke.SetWindowText(Handle, "Pagelet");
+        _ = PInvoke.SetWindowText(Handle, "Pagelet");
         PInvoke.DragAcceptFiles(Handle, true);
         FitToMonitor();
         ApplyTheme();
@@ -334,7 +334,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 SystemCommand(PInvoke.SC_RESTORE);
                 return;
             case ViewCommand.CloseWindow:
-                PInvoke.PostMessage(Handle, PInvoke.WM_CLOSE, 0, 0);
+                _ = PInvoke.PostMessage(Handle, PInvoke.WM_CLOSE, 0, 0);
                 return;
             default:
                 if (_view is { Viewport.IsEmpty: false } view)
@@ -460,6 +460,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
             case ViewCommand.MatchCase:
                 _matchCase = !_matchCase;
                 SearchTextChanged();
+                break;
+            default:
                 break;
         }
     }
@@ -679,7 +681,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             LeaveEdit(); // its field may move with the page
         }
 
-        EndAutoScroll();
+        _ = EndAutoScroll();
         var isZoom = (keys & MkControl) != 0;
         if (!isZoom && !horizontal && Sidebar is { } sidebar && SidebarArea.Contains(at))
         {
@@ -712,7 +714,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private float WheelDistance(int delta, int screen)
     {
         uint lines = 3;
-        PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+        _ = PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
         return delta / (float)WheelNotch * (lines == uint.MaxValue ? screen : Math.Min(lines * WheelLine * _dpiScale, screen));
     }
 
@@ -730,7 +732,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return;
         }
 
-        PInvoke.SetFocus(Handle);
+        _ = PInvoke.SetFocus(Handle);
         // With Shift the click extends the selection, even below the toolbar beside it.
         if (!(shift && SelectionBarBounds?.Contains(at) == true) && CommandAt(at) is { } command)
         {
@@ -798,10 +800,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
         {
             _pointer!.Press(OnPageArea(at), shift, Now);
             _mouse = at;
-            UpdateHover();
+            _ = UpdateHover();
         }
 
-        PInvoke.SetCapture(Handle);
+        _ = PInvoke.SetCapture(Handle);
         Redraw();
     }
 
@@ -834,7 +836,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (_drag != Drag.None)
         {
-            PInvoke.SetCapture(Handle);
+            _ = PInvoke.SetCapture(Handle);
         }
 
         Redraw();
@@ -859,8 +861,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
             _actions.SaveSettings(_settings);
         }
 
-        PInvoke.ReleaseCapture();
-        PInvoke.KillTimer(Handle, EdgeTimer);
+        _ = PInvoke.ReleaseCapture();
+        _ = PInvoke.KillTimer(Handle, EdgeTimer);
         if (_view is not { } view)
         {
             return;
@@ -934,7 +936,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                     _pointer!.Move(OnPageArea(at));
                     if (_pointer.IsAtEdge)
                     {
-                        PInvoke.SetTimer(Handle, EdgeTimer, EdgeTimerMilliseconds, null);
+                        _ = PInvoke.SetTimer(Handle, EdgeTimer, EdgeTimerMilliseconds, null);
                     }
 
                     break;
@@ -963,7 +965,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _hover = _mouse is { } at ? HoverAt(at) : default;
         if (_mouse != null && (_hover.Shape, _hover.Stroke) != (before.Shape, before.Stroke))
         {
-            PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
+            _ = PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
         }
 
         return before != _hover;
@@ -1021,7 +1023,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return null;
         }
 
-        PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
+        _ = PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
         return 1;
     }
 
@@ -1034,7 +1036,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
         else
         {
-            PInvoke.KillTimer(Handle, EdgeTimer);
+            _ = PInvoke.KillTimer(Handle, EdgeTimer);
         }
     }
 
@@ -1113,7 +1115,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _cursors.Dispose();
         _cursors = new Cursors(_dpiScale);
         _pointer = _view == null ? null : NewPointer(_view);
-        PInvoke.SetWindowPos(Handle, HWND.Null, suggested.left, suggested.top, suggested.Width, suggested.Height,
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, suggested.left, suggested.top, suggested.Width, suggested.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         Resize();
     }
@@ -1122,10 +1124,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void FitToMonitor()
     {
         var info = Monitor();
-        PInvoke.GetWindowRect(Handle, out var window);
+        _ = PInvoke.GetWindowRect(Handle, out var window);
         var width = Math.Min((int)(1000 * _dpiScale), info.rcWork.Width);
         var height = Math.Min((int)(1200 * _dpiScale), info.rcWork.Height);
-        PInvoke.SetWindowPos(Handle, HWND.Null, Math.Clamp(window.left, info.rcWork.left, info.rcWork.right - width),
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, Math.Clamp(window.left, info.rcWork.left, info.rcWork.right - width),
             Math.Clamp(window.top, info.rcWork.top, info.rcWork.bottom - height), width, height,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED);
     }
@@ -1136,8 +1138,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
         // The caption colour is ignored before Windows 11; the dark flag still gives Windows 10 a dark title bar.
         int dark = _palette.IsDark ? 1 : 0;
         var caption = TextPainter.ColorRef(_palette.Canvas);
-        PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
-        PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_CAPTION_COLOR, &caption, (uint)sizeof(COLORREF));
+        _ = PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
+        _ = PInvoke.DwmSetWindowAttribute(Handle, DWMWINDOWATTRIBUTE.DWMWA_CAPTION_COLOR, &caption, (uint)sizeof(COLORREF));
         Redraw();
     }
 
@@ -1145,7 +1147,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private void Paint()
     {
-        PInvoke.GetClientRect(Handle, out var client);
+        _ = PInvoke.GetClientRect(Handle, out var client);
         var size = new Size(client.Width, client.Height);
         var dc = PInvoke.BeginPaint(Handle, out var paint);
         if (size.Width > 0 && size.Height > 0)
@@ -1157,23 +1159,23 @@ internal sealed unsafe partial class MainWindow : IDisposable
             }
 
             Compose(_frame);
-            PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
+            _ = PInvoke.BitBlt(dc, 0, 0, size.Width, size.Height, _frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
-        PInvoke.EndPaint(Handle, paint);
+        _ = PInvoke.EndPaint(Handle, paint);
         if (_view is { Viewport.IsGliding: true } || !AutoScrollSpeed.IsEmpty)
         {
-            PInvoke.DwmFlush(); // waits for the screen, so each of its frames gets one step
+            _ = PInvoke.DwmFlush(); // waits for the screen, so each of its frames gets one step
             Redraw();
         }
 
-        PInvoke.SetTimer(Handle, PauseTimer, PauseMilliseconds, null);
-        PInvoke.SetTimer(Handle, LongPauseTimer, LongPauseMilliseconds, null);
+        _ = PInvoke.SetTimer(Handle, PauseTimer, PauseMilliseconds, null);
+        _ = PInvoke.SetTimer(Handle, LongPauseTimer, LongPauseMilliseconds, null);
     }
 
     private void FreeMemory(nuint timer)
     {
-        PInvoke.KillTimer(Handle, timer); // painting starts it again
+        _ = PInvoke.KillTimer(Handle, timer); // painting starts it again
         if (timer == PauseTimer)
         {
             _frame?.Dispose();
@@ -1207,7 +1209,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 UpdateToolTips();
             }
 
-            UpdateHover();
+            _ = UpdateHover();
             _cache.BeginFrame();
             var thumbnails = Sidebar?.Draw(frame, _palette, _settings.DarkPages, _hover.SidebarRow, _hover.Command, _drag == Drag.SidebarThumb, _text) ?? [];
             if (HasSidebar)
@@ -1267,7 +1269,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             OptionsPanel.Draw(frame, options, _dpiScale, _palette, _settings, _hover.Command, _text);
         }
 
-        PInvoke.GdiFlush();
+        _ = PInvoke.GdiFlush();
     }
 
     private void DrawAddress(DibSurface frame, Rectangle area)
@@ -1316,7 +1318,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         get
         {
-            PInvoke.GetClientRect(Handle, out var client);
+            _ = PInvoke.GetClientRect(Handle, out var client);
             return new Size(client.Width, client.Height);
         }
     }
@@ -1332,7 +1334,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private Point ScreenPoint(LPARAM lParam)
     {
         var point = ClientPoint(lParam);
-        PInvoke.ScreenToClient(Handle, &point);
+        _ = PInvoke.ScreenToClient(Handle, &point);
         return point;
     }
 

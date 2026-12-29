@@ -18,7 +18,7 @@ internal static unsafe class Shell
         fixed (char* verb = "open")
         fixed (char* target = address)
         {
-            PInvoke.ShellExecute(HWND.Null, verb, target, null, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+            _ = PInvoke.ShellExecute(HWND.Null, verb, target, null, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
         }
     }
 
@@ -41,7 +41,7 @@ internal static unsafe class Shell
 
         try
         {
-            PInvoke.EmptyClipboard();
+            _ = PInvoke.EmptyClipboard();
             var memory = PInvoke.GlobalAlloc(GLOBAL_ALLOC_FLAGS.GMEM_MOVEABLE | GLOBAL_ALLOC_FLAGS.GMEM_ZEROINIT, (nuint)(text.Length + 1) * sizeof(char));
             if (memory.IsNull)
             {
@@ -49,10 +49,10 @@ internal static unsafe class Shell
             }
 
             text.CopyTo(new Span<char>(PInvoke.GlobalLock(memory), text.Length));
-            PInvoke.GlobalUnlock(memory);
+            _ = PInvoke.GlobalUnlock(memory);
             if (PInvoke.SetClipboardData(CfUnicodeText, new HANDLE(memory.Value)).IsNull)
             {
-                PInvoke.GlobalFree(memory); // still ours: the clipboard only takes it over on success
+                _ = PInvoke.GlobalFree(memory); // still ours: the clipboard only takes it over on success
                 return false;
             }
 
@@ -60,7 +60,7 @@ internal static unsafe class Shell
         }
         finally
         {
-            PInvoke.CloseClipboard();
+            _ = PInvoke.CloseClipboard();
         }
     }
 }

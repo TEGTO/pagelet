@@ -1,8 +1,8 @@
-using System.Globalization;
 using Pagelet.Navigation;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Globalization;
 
 namespace Pagelet.Tests.Settings;
 

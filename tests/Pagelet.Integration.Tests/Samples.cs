@@ -1,8 +1,8 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Saving;
 using Pagelet.Tests.Shared;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests;
 

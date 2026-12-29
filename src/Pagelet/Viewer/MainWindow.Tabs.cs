@@ -1,14 +1,14 @@
-using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Settings;
+using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
 
 // The open documents: switching, closing, reloading and unlocking them.
-internal sealed unsafe partial class MainWindow
+internal sealed partial class MainWindow
 {
     // What is on screen, half a screen ahead and a page to go back to. Everything beyond only costs memory: most pages are drawn again in a few milliseconds.
     private const double CachedScreens = 3.5;
@@ -106,7 +106,7 @@ internal sealed unsafe partial class MainWindow
             HideEdit();
             EndEditing(accept: true);
             CloseSearch(_view);
-            PInvoke.ReleaseCapture();
+            _ = PInvoke.ReleaseCapture();
             if (_view != null && _tabs.Contains(_view))
             {
                 _view.Rest();
@@ -115,7 +115,7 @@ internal sealed unsafe partial class MainWindow
             view?.Load();
             (_view, _selectionBar) = (view, null);
             _pointer = view == null ? null : NewPointer(view);
-            PInvoke.SetWindowText(Handle, view == null ? "Pagelet" : $"{Path.GetFileName(view.Path)} - Pagelet");
+            _ = PInvoke.SetWindowText(Handle, view == null ? "Pagelet" : $"{Path.GetFileName(view.Path)} - Pagelet");
         }
 
         Resize();
@@ -250,7 +250,7 @@ internal sealed unsafe partial class MainWindow
         }
         else if (!successor.Viewport.IsEmpty || successor.NeedsPassword)
         {
-            _successors.Remove(view);
+            _ = _successors.Remove(view);
             if (!view.Viewport.IsEmpty)
             {
                 successor.Restore(view.Viewport.State);

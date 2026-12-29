@@ -1,7 +1,7 @@
-using System.Drawing;
 using Pagelet.App;
 using Pagelet.Native;
 using Pagelet.Settings;
+using System.Drawing;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;

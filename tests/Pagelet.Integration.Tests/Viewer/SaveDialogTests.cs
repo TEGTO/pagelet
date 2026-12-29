@@ -1,7 +1,7 @@
-using System.Drawing;
-using System.Runtime.InteropServices;
 using Pagelet.Native;
 using Pagelet.Viewer;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Integration.Tests.Viewer;
@@ -61,12 +61,12 @@ public sealed partial class SaveDialogTests
         var answer = Ask(window =>
         {
             wasEnabled = IsWindowEnabled(_owner.Handle);
-            GetClientRect(window, out var client);
+            _ = GetClientRect(window, out var client);
             var scale = GetDpiForWindow(window) / 96f;
-            var at = ((nint)(client.Bottom - (int)(30 * scale)) << 16) | (nint)(client.Right - (int)(30 * scale));
-            PostMessageW(window, WmMouseMove, 0, at);
-            PostMessageW(window, WmLeftDown, 1, at);
-            PostMessageW(window, WmLeftUp, 0, at);
+            var at = ((nint)(client.Bottom - (int)(30 * scale)) << 16) | (client.Right - (int)(30 * scale));
+            _ = PostMessageW(window, WmMouseMove, 0, at);
+            _ = PostMessageW(window, WmLeftDown, 1, at);
+            _ = PostMessageW(window, WmLeftUp, 0, at);
         });
 
         Assert.That((answer, wasEnabled, IsWindowEnabled(_owner.Handle)), Is.EqualTo((SaveChoice.Cancel, false, true)));

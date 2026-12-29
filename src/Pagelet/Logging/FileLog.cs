@@ -21,7 +21,7 @@ internal sealed class FileLog
 
     public static FileLog Create(string directory, LogLevel minLevel, DateTime now)
     {
-        Directory.CreateDirectory(directory);
+        _ = Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, $"{FilePrefix}{now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture)}.log");
         Prune(directory, keep: MaxFiles - 1);
         return new FileLog(path, minLevel);

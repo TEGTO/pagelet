@@ -1,8 +1,8 @@
-using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Selection;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Annotations;
 
@@ -424,6 +424,8 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
                 return;
             case AnnotationKind.Note:
                 return;
+            default:
+                break;
         }
 
         Strokes.Draw(frame.Pixels(), frame.Size.Width, area, [.. points], width, draft.Tool.Style.Color);

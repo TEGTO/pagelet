@@ -1,16 +1,15 @@
-using System.Drawing;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Selection;
 using Pagelet.Settings;
+using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
-using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
 // What a right click on the pages, a tab or the contents offers.
-internal sealed unsafe partial class MainWindow
+internal sealed partial class MainWindow
 {
     private const int FromKeyboard = -1;
 
@@ -55,7 +54,7 @@ internal sealed unsafe partial class MainWindow
     private void ShowMenu(Point at, IReadOnlyList<MenuItem?> items)
     {
         var view = _view;
-        PInvoke.ClientToScreen(Handle, ref at);
+        _ = PInvoke.ClientToScreen(Handle, ref at);
         if (_actions.PickFromMenu(Handle, at, items, _palette.IsDark) is { } item && _view == view)
         {
             item.Run();

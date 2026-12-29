@@ -26,7 +26,7 @@ internal sealed record Palette(bool IsDark, uint Canvas, uint Bar, uint Hover, u
     {
         Theme.Dark => Dark,
         Theme.Light => Light,
-        _ => WindowsUsesDarkApps() ? Dark : Light,
+        Theme.Windows or _ => WindowsUsesDarkApps() ? Dark : Light,
     };
 
     private static bool WindowsUsesDarkApps()

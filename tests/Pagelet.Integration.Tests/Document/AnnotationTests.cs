@@ -1,9 +1,8 @@
-using System.Drawing;
-using System.Text;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Saving;
 using Pagelet.Tests.Shared;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Document;
 
@@ -200,8 +199,8 @@ public sealed class AnnotationTests
 
         foreach (var redo in new[] { false, false, false, true, true, true })
         {
-            document.Undo(redo);
-            Render(document, 1);
+            _ = document.Undo(redo);
+            _ = Render(document, 1);
             seen.Add(See());
         }
 
@@ -251,7 +250,7 @@ public sealed class AnnotationTests
         {
             Add(document, AnnotationKind.Note);
             Add(document, AnnotationKind.Arrow);
-            document.Undo(redo: false);
+            _ = document.Undo(redo: false);
             PdfSaver.Save(document);
         }
 
@@ -292,7 +291,7 @@ public sealed class AnnotationTests
     private static uint[] Render(PdfDocument document, int page)
     {
         var pixels = new uint[612 * 792];
-        document.Render(new PageView(page, 1, 0, false, new Rectangle(0, 0, 612, 792)), pixels);
+        _ = document.Render(new PageView(page, 1, 0, false, new Rectangle(0, 0, 612, 792)), pixels);
         return pixels;
     }
 

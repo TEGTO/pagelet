@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Navigation;
+using System.Drawing;
 
 namespace Pagelet.Tests.Navigation;
 

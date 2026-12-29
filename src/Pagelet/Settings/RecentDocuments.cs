@@ -1,6 +1,6 @@
-using System.Text.Json;
 using Pagelet.Navigation;
 using Pagelet.Viewer;
+using System.Text.Json;
 
 namespace Pagelet.Settings;
 
@@ -19,7 +19,7 @@ internal sealed class RecentDocuments
 
     public void Remember(string path, DocumentState state)
     {
-        _documents.RemoveAll(d => IsSame(d.Path, path));
+        _ = _documents.RemoveAll(d => IsSame(d.Path, path));
         _documents.Insert(0, (path, state));
         _documents = [.. _documents.Take(MaxCount)];
     }

@@ -1,5 +1,3 @@
-using System.Drawing;
-
 namespace Pagelet.Viewer;
 
 // One axis of an overlay scroll bar, in pixels along the track.

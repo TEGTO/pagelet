@@ -1,11 +1,10 @@
-using System.Drawing;
-using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Selection;
+using System.Drawing;
+using System.Globalization;
 using Windows.Win32;
-using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
@@ -296,7 +295,7 @@ internal sealed unsafe partial class MainWindow
     {
         if (_pointer is { IsDragging: true })
         {
-            PInvoke.ReleaseCapture(); // which cancels the drag
+            _ = PInvoke.ReleaseCapture(); // which cancels the drag
             return true;
         }
 
@@ -477,7 +476,7 @@ internal sealed unsafe partial class MainWindow
         }
 
         editing.Font.Dispose();
-        PInvoke.PostMessage(Handle, WmEditorDone, (nuint)(nint)editing.Editor.Handle.Value, 0);
+        _ = PInvoke.PostMessage(Handle, WmEditorDone, (nuint)(nint)editing.Editor.Handle.Value, 0);
         _finishedEditors.Add(editing.Editor);
         Redraw();
     }
@@ -644,7 +643,7 @@ internal sealed unsafe partial class MainWindow
     {
         foreach (var (view, wasSaved) in _closing.Where(c => !c.Key.IsSaving && !c.Key.Annotations.IsWaiting).ToList())
         {
-            _closing.Remove(view);
+            _ = _closing.Remove(view);
             var canClose = !view.Annotations.HasChanges || (!wasSaved && AskToSave(view));
             if (_closing.ContainsKey(view))
             {
@@ -665,7 +664,7 @@ internal sealed unsafe partial class MainWindow
 
         if (_closesWindow && _closing.Count == 0)
         {
-            PInvoke.DestroyWindow(Handle);
+            _ = PInvoke.DestroyWindow(Handle);
         }
     }
 }

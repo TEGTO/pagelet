@@ -38,7 +38,7 @@ internal static class AnnotationKinds
         AnnotationKind.Rectangle => "Rectangle",
         AnnotationKind.FilledRectangle => "Filled rectangle",
         AnnotationKind.Arrow => "Arrow",
-        _ => "Annotation",
+        AnnotationKind.Other or _ => "Annotation",
     };
 }
 

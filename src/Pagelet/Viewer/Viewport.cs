@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Navigation;
+using System.Drawing;
 
 namespace Pagelet.Viewer;
 
@@ -202,7 +202,7 @@ internal sealed class Viewport
         }
 
         _beyond = Math.Sign(_beyond) == Math.Sign(y) ? _beyond + y : y;
-        if (Math.Abs(_beyond) < (turnAfter ?? TurnDistance * _pixelsPerPoint * 72 / 96))
+        if (Math.Abs(_beyond) < (turnAfter ?? (TurnDistance * _pixelsPerPoint * 72 / 96)))
         {
             return true;
         }

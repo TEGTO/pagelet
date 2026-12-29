@@ -1,5 +1,5 @@
-using System.Globalization;
 using Pagelet.Selection;
+using System.Globalization;
 
 namespace Pagelet.Search;
 

@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Annotations;
+using System.Drawing;
 
 namespace Pagelet.Tests.Annotations;
 

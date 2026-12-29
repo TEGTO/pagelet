@@ -1,5 +1,5 @@
-using System.Text.Json;
 using Pagelet.Annotations;
+using System.Text.Json;
 
 namespace Pagelet.Settings;
 

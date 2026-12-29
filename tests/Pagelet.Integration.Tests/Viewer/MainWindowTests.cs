@@ -1,14 +1,14 @@
-using System.Diagnostics;
-using System.Drawing;
-using System.Runtime.InteropServices;
 using Pagelet.Native;
 using Pagelet.Navigation;
+using Pagelet.Saving;
 using Pagelet.Search;
 using Pagelet.Selection;
-using Pagelet.Saving;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
 
 namespace Pagelet.Integration.Tests.Viewer;
 
@@ -85,7 +85,7 @@ public sealed partial class MainWindowTests
         _answer = SaveChoice.Cancel;
         _window = new MainWindow(Settings, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
             (_, question, _) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes, s => _session = s, k => PressedKeys[k] != 0));
-        SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
+        _ = SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
     [TearDown]
@@ -124,7 +124,7 @@ public sealed partial class MainWindowTests
     [Test]
     public void Window_MadeTiny_StaysLargeEnoughToBeUsed()
     {
-        SetWindowPos(_window.Handle, 0, 0, 0, 100, 100, 0x0016);
+        _ = SetWindowPos(_window.Handle, 0, 0, 0, 100, 100, 0x0016);
 
         Assert.That(_window.PageArea().Width, Is.GreaterThan(600));
     }
@@ -145,7 +145,7 @@ public sealed partial class MainWindowTests
 
         for (var i = 0; i < 60; i++)
         {
-            SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+            _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         }
 
         PumpUntil(() => _window.View!.IsSettled);
@@ -158,7 +158,7 @@ public sealed partial class MainWindowTests
         Open(TestPdf.WithPages(1));
         var before = Viewport.CurrentFactor;
 
-        SendMessageW(_window.Handle, WmMouseWheel, (120 << 16) | MkControl, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, (120 << 16) | MkControl, 0);
 
         PumpUntil(() => _window.View!.IsSettled);
         Assert.That(Viewport.CurrentFactor, Is.EqualTo(before * 1.2f).Within(0.01));
@@ -283,7 +283,7 @@ public sealed partial class MainWindowTests
 
         Click(ViewCommand.EditPage);
         Type("7");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentPage, Is.EqualTo(6));
     }
@@ -313,7 +313,7 @@ public sealed partial class MainWindowTests
 
         Click(ViewCommand.EditPage);
         Type("ii");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentPage, Is.EqualTo(1));
     }
@@ -325,7 +325,7 @@ public sealed partial class MainWindowTests
 
         Click(ViewCommand.EditPage);
         Type("7");
-        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkEscape, 0);
 
         using (Assert.EnterMultipleScope())
         {
@@ -341,7 +341,7 @@ public sealed partial class MainWindowTests
 
         Click(ViewCommand.EditZoom);
         Type("250%");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentFactor, Is.EqualTo(2.5f).Within(0.001));
     }
@@ -352,9 +352,9 @@ public sealed partial class MainWindowTests
         OpenArticle();
         var at = OnPage(0, 400, 300);
 
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(at));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(at));
         var pressed = ShapeAt(at);
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(at));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(at));
 
         Assert.That((pressed, ShapeAt(at)), Is.EqualTo((PointerShape.ClosedHand, PointerShape.Arrow)));
     }
@@ -456,8 +456,8 @@ public sealed partial class MainWindowTests
         Drag(line, line);
         Drag(line, line);
         var next = OnPage(0, 110, 202);
-        SendMessageW(_window.Handle, WmLeftDown, 1 | MkShift, At(next));
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(next));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1 | MkShift, At(next));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(next));
         WithKey(VkControl, () => Key('C'));
         PumpUntil(() => _copied != null);
 
@@ -485,7 +485,7 @@ public sealed partial class MainWindowTests
         OpenArticle();
 
         SelectWord();
-        SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        _ = SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         PumpUntil(() => _window.SelectionBarBounds == null);
         var afterScroll = _window.View!.Text.Selection;
         Viewport.ScrollTo(0, 0);
@@ -554,7 +554,7 @@ public sealed partial class MainWindowTests
         OpenArticle();
         var link = OnPage(0, 90, 92);
 
-        ShapeAt(link);
+        _ = ShapeAt(link);
         var address = _window.Address;
         Drag(link, link);
 
@@ -610,13 +610,13 @@ public sealed partial class MainWindowTests
         Type("NEEDLE");
         PumpUntil(() => Results is { IsComplete: true, Count: 30 });
         var first = Results!.Summary;
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
         var next = Results!.Summary;
         Key(0x72);
         WithKey(VkShift, () => Key(0x72));
         WithKey(VkShift, () => SendMessageW(Editor, WmKeyDown, VkReturn, 0));
         var previous = Results!.Summary;
-        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkEscape, 0);
 
         using (Assert.EnterMultipleScope())
         {
@@ -678,7 +678,7 @@ public sealed partial class MainWindowTests
         Type("a");
         PumpUntil(() => Results?.IsComplete == true);
 
-        SendMessageW(Editor, WmChar, 0x08, 0);
+        _ = SendMessageW(Editor, WmChar, 0x08, 0);
 
         Assert.That(Results, Is.Null);
     }
@@ -746,7 +746,7 @@ public sealed partial class MainWindowTests
         var clicked = _window.View!.PageText;
         Drag(Center(_window.TabItems[0].Close!.Value), Center(_window.TabItems[0].Close!.Value));
         var afterClose = _window.View!.PageText;
-        SendMessageW(_window.Handle, WmMiddleDown, 0, At(Center(_window.TabItems[0].Bounds)));
+        _ = SendMessageW(_window.Handle, WmMiddleDown, 0, At(Center(_window.TabItems[0].Bounds)));
 
         using (Assert.EnterMultipleScope())
         {
@@ -820,7 +820,7 @@ public sealed partial class MainWindowTests
         Key(0x23);
         Open(TestPdf.WithPages(2), "b.pdf");
 
-        SendMessageW(_window.Handle, WmDestroy, 0, 0);
+        _ = SendMessageW(_window.Handle, WmDestroy, 0, 0);
 
         using (Assert.EnterMultipleScope())
         {
@@ -836,7 +836,7 @@ public sealed partial class MainWindowTests
         Viewport.GoTo(5);
         var old = _window.View;
 
-        _folder.Write("a.pdf", TestPdf.WithPages(12));
+        _ = _folder.Write("a.pdf", TestPdf.WithPages(12));
         PumpUntil(() => _window.View != old && _window.View!.IsSettled);
 
         using (Assert.EnterMultipleScope())
@@ -852,11 +852,11 @@ public sealed partial class MainWindowTests
         Open(TestPdf.WithPages(3));
         var old = _window.View;
 
-        _folder.Write("a.pdf", [1, 2, 3]);
+        _ = _folder.Write("a.pdf", [1, 2, 3]);
         var clock = Stopwatch.StartNew();
         PumpUntil(() => clock.Elapsed > TimeSpan.FromSeconds(1));
         var afterBroken = _window.View;
-        _folder.Write("a.pdf", TestPdf.WithPages(4));
+        _ = _folder.Write("a.pdf", TestPdf.WithPages(4));
         PumpUntil(() => _window.View != old && _window.View!.IsSettled);
 
         using (Assert.EnterMultipleScope())
@@ -875,10 +875,10 @@ public sealed partial class MainWindowTests
         Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(2));
 
         Type("wrong");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
         PumpUntil(() => _window.View is { TriedPassword: true, NeedsPassword: true } && IsWindowVisible(Editor));
         Type("secret");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
         PumpUntil(() => _window.View!.IsSettled);
 
         using (Assert.EnterMultipleScope())
@@ -934,7 +934,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.View!.IsSettled);
         var rows = _window.View!.ThumbnailRows;
 
-        SendMessageW(_window.Handle, WmMouseWheel, -120 * 5 << 16, AtScreen(new Point(50, 300)));
+        _ = SendMessageW(_window.Handle, WmMouseWheel, (-120 * 5) << 16, AtScreen(new Point(50, 300)));
         var scrolled = rows.Y;
         PumpUntil(() => _window.View.IsSettled);
         var row = rows.Visible.First + 1;
@@ -1001,16 +1001,16 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(3, "needle"));
         Key(0x78);
-        GetClientRect(_window.Handle, out var before);
+        _ = GetClientRect(_window.Handle, out var before);
 
         Key(0x7A);
         var full = _window.PageArea().Location;
         WithKey(VkControl, () => Key('F'));
         var searching = _window.PageArea().Top;
-        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkEscape, 0);
         var stillFull = _window.PageArea().Top;
         Key((int)VkEscape);
-        GetClientRect(_window.Handle, out var after);
+        _ = GetClientRect(_window.Handle, out var after);
 
         using (Assert.EnterMultipleScope())
         {
@@ -1031,7 +1031,7 @@ public sealed partial class MainWindowTests
         WithKey(VkControl, () => Key('G'));
         var typing = _window.PageArea().Top;
         Type("4");
-        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         using (Assert.EnterMultipleScope())
         {
@@ -1079,14 +1079,14 @@ public sealed partial class MainWindowTests
     public void MaximizeButton_PressedTwice_FillsTheScreenAndRestores()
     {
         Open(TestPdf.WithPages(1));
-        SendMessageW(_window.Handle, WmFrameMouseMove, HtMaxButton, AtScreen(CenterOf(ViewCommand.Maximize)));
+        _ = SendMessageW(_window.Handle, WmFrameMouseMove, HtMaxButton, AtScreen(CenterOf(ViewCommand.Maximize)));
 
         ClickFrame(HtMaxButton);
         PumpUntil(() => _window.BarItems.Any(i => i.Command == ViewCommand.Restore));
         var tabs = _window.TabItems[0].Bounds.Top;
         ClickFrame(HtMaxButton);
         PumpUntil(() => _window.BarItems.Any(i => i.Command == ViewCommand.Maximize));
-        SendMessageW(_window.Handle, WmFrameMouseLeave, 0, 0);
+        _ = SendMessageW(_window.Handle, WmFrameMouseLeave, 0, 0);
 
         Assert.That(tabs, Is.Zero);
     }
@@ -1105,8 +1105,8 @@ public sealed partial class MainWindowTests
 
     private void ClickFrame(nint part)
     {
-        SendMessageW(_window.Handle, WmFrameLeftDown, part, 0);
-        SendMessageW(_window.Handle, WmFrameLeftUp, part, 0);
+        _ = SendMessageW(_window.Handle, WmFrameLeftDown, part, 0);
+        _ = SendMessageW(_window.Handle, WmFrameLeftUp, part, 0);
     }
 
     private nint HitAt(Point at) => SendMessageW(_window.Handle, WmHitTest, 0, AtScreen(at));
@@ -1114,7 +1114,7 @@ public sealed partial class MainWindowTests
     private nint AtScreen(Point at)
     {
         var point = new ScreenPoint { X = at.X, Y = at.Y };
-        ClientToScreen(_window.Handle, ref point);
+        _ = ClientToScreen(_window.Handle, ref point);
         return At(new Point(point.X, point.Y));
     }
 
@@ -1137,7 +1137,7 @@ public sealed partial class MainWindowTests
 
     private PointerShape ShapeAt(Point at)
     {
-        SendMessageW(_window.Handle, WmMouseMove, 0, At(at));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(at));
         return _window.Shape;
     }
 
@@ -1156,7 +1156,7 @@ public sealed partial class MainWindowTests
         var suggested = Marshal.AllocHGlobal(Marshal.SizeOf<ClientRect>());
         Marshal.StructureToPtr(bounds, suggested, false);
 
-        SendMessageW(_window.Handle, WmDpiChanged, (192 << 16) | 192, suggested);
+        _ = SendMessageW(_window.Handle, WmDpiChanged, (192 << 16) | 192, suggested);
         Marshal.FreeHGlobal(suggested);
 
         Assert.That(Viewport.Layout[0].Size.Width, Is.EqualTo(612 * 2 * 96 / 72));
@@ -1167,7 +1167,7 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(1));
 
-        SendMessageW(_window.Handle, WmSettingChange, 0, 0);
+        _ = SendMessageW(_window.Handle, WmSettingChange, 0, 0);
         PumpUntil(() => _window.View!.IsSettled);
 
         Assert.That(Viewport.CurrentPage, Is.Zero);
@@ -1176,7 +1176,7 @@ public sealed partial class MainWindowTests
     [Test]
     public void Destroy_WindowClosed_EndsTheMessageLoop()
     {
-        SendMessageW(_window.Handle, WmDestroy, 0, 0);
+        _ = SendMessageW(_window.Handle, WmDestroy, 0, 0);
 
         uint last = 0;
         while (last != WmQuit && PeekMessageW(out var message, 0, 0, 0, 1))
@@ -1212,14 +1212,14 @@ public sealed partial class MainWindowTests
 
     private void Drag(Point from, Point to)
     {
-        SendMessageW(_window.Handle, WmMouseMove, 0, At(from));
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
+        _ = SendMessageW(_window.Handle, WmMouseMove, 0, At(from));
+        _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
         if (from != to)
         {
-            SendMessageW(_window.Handle, WmMouseMove, 1, At(to));
+            _ = SendMessageW(_window.Handle, WmMouseMove, 1, At(to));
         }
 
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(to));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(to));
         Pump();
     }
 
@@ -1232,36 +1232,36 @@ public sealed partial class MainWindowTests
             if (isInterrupted)
             {
                 Viewport.ScrollTo(x, y);
-                SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
-                SendMessageW(_window.Handle, WmMouseMove, 1, At(to));
+                _ = SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
+                _ = SendMessageW(_window.Handle, WmMouseMove, 1, At(to));
             }
 
             return done();
         });
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(to));
+        _ = SendMessageW(_window.Handle, WmLeftUp, 0, At(to));
     }
 
     private void Key(int key)
     {
-        SetKeyboardState(PressedKeys);
-        SendMessageW(_window.Handle, WmKeyDown, key, 0);
+        _ = SetKeyboardState(PressedKeys);
+        _ = SendMessageW(_window.Handle, WmKeyDown, key, 0);
     }
 
     private void Type(string text)
     {
         foreach (var c in text)
         {
-            SendMessageW(Editor, WmChar, c, 0);
+            _ = SendMessageW(Editor, WmChar, c, 0);
         }
     }
 
     private static void WithKey(int key, Action action)
     {
         PressedKeys[key] = 0x80;
-        SetKeyboardState(PressedKeys);
+        _ = SetKeyboardState(PressedKeys);
         action();
         PressedKeys[key] = 0;
-        SetKeyboardState(PressedKeys);
+        _ = SetKeyboardState(PressedKeys);
     }
 
     private static nint At(Point point) => (point.Y << 16) | (point.X & 0xFFFF);
@@ -1272,7 +1272,7 @@ public sealed partial class MainWindowTests
         {
             if (!IsRealInput(message.Id))
             {
-                DispatchMessageW(in message);
+                _ = DispatchMessageW(in message);
             }
         }
     }
@@ -1295,9 +1295,9 @@ public sealed partial class MainWindowTests
     {
         Pump();
         _ = DwmFlush();
-        GetClientRect(_window.Handle, out var client);
+        _ = GetClientRect(_window.Handle, out var client);
         using var surface = new DibSurface(new Size(client.Right, client.Bottom));
-        PrintWindow(_window.Handle, surface.Dc, ClientOnlyFullContent);
+        _ = PrintWindow(_window.Handle, surface.Dc, ClientOnlyFullContent);
         return [.. surface.Pixels()[(client.Right * _window.PageArea().Top)..].ToArray().Select(p => p & RgbMask)];
     }
 
@@ -1373,7 +1373,7 @@ public sealed partial class MainWindowTests
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetKeyboardState(byte[] keys);
+    private static partial bool SetKeyboardState([In] byte[] keys);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

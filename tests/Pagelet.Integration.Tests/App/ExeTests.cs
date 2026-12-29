@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using Pagelet.Tests.Shared;
+using System.Diagnostics;
 
 namespace Pagelet.Integration.Tests.App;
 
@@ -65,17 +65,17 @@ public sealed class ExeTests
         await File.WriteAllTextAsync(Path.Combine(_folder.Path, "settings.json"), remember ? "{}" : """{ "RememberTabs": false }""");
         using (var first = Start(_folder.Write("a.pdf", TestPdf.WithPages(1)), _folder.Write("b.pdf", TestPdf.WithPages(1))))
         {
-            first.WaitForInputIdle(Timeout);
+            _ = first.WaitForInputIdle(Timeout);
             Assert.That(first.CloseMainWindow(), Is.True);
-            await ExitCodeAsync(first);
+            _ = await ExitCodeAsync(first);
         }
 
         using var second = Start();
-        second.WaitForInputIdle(Timeout);
+        _ = second.WaitForInputIdle(Timeout);
         second.Refresh();
         var title = second.MainWindowTitle;
         Assert.That(second.CloseMainWindow(), Is.True);
-        await ExitCodeAsync(second);
+        _ = await ExitCodeAsync(second);
 
         var session = await File.ReadAllTextAsync(Path.Combine(_folder.Path, "session.json"));
         using (Assert.EnterMultipleScope())

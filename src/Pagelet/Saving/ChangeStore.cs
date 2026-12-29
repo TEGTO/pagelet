@@ -53,7 +53,7 @@ internal sealed class ChangeStore(string folder)
             return;
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
         using (var file = File.Create(temporary))
         {

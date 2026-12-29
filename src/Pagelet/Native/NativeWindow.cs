@@ -50,14 +50,14 @@ internal sealed unsafe class NativeWindow : IDisposable
                 hIcon = PInvoke.LoadIcon(_instance, ApplicationIcon),
                 hCursor = PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
             };
-            PInvoke.RegisterClassEx(&windowClass);
+            _ = PInvoke.RegisterClassEx(&windowClass);
             var b = options.Bounds;
             Handle = PInvoke.CreateWindowEx(options.ExStyle, name, name, options.Style, b.X, b.Y, b.Width, b.Height,
                 options.Parent, HMENU.Null, _instance, null);
         }
 
         _self = GCHandle.Alloc(this);
-        PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWLP_USERDATA, GCHandle.ToIntPtr(_self));
+        _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWLP_USERDATA, GCHandle.ToIntPtr(_self));
     }
 
     public HWND Handle { get; }
@@ -70,11 +70,11 @@ internal sealed unsafe class NativeWindow : IDisposable
         }
 
         _disposed = true;
-        PInvoke.DestroyWindow(Handle);
+        _ = PInvoke.DestroyWindow(Handle);
         _self.Free();
         fixed (char* name = _className)
         {
-            PInvoke.UnregisterClass(name, _instance);
+            _ = PInvoke.UnregisterClass(name, _instance);
         }
     }
 

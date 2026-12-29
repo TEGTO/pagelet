@@ -1,9 +1,9 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Selection;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Document;
 

@@ -46,16 +46,16 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
             PointerShape.ResizeHeight => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENS),
             PointerShape.ResizeFalling => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENWSE),
             PointerShape.ResizeRising => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENESW),
-            _ => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
+            PointerShape.Arrow or _ => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
         };
     }
 
     public void Dispose()
     {
-        PInvoke.DestroyCursor(_closed);
+        _ = PInvoke.DestroyCursor(_closed);
         foreach (var pen in _pens.Values)
         {
-            PInvoke.DestroyCursor(pen);
+            _ = PInvoke.DestroyCursor(pen);
         }
     }
 
@@ -125,8 +125,8 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
                 hbmMask = PInvoke.CreateBitmap(side, side, 1, 1, bits),
             };
             var cursor = PInvoke.CreateIconIndirect(&icon);
-            PInvoke.DeleteObject(new HGDIOBJ(icon.hbmColor.Value));
-            PInvoke.DeleteObject(new HGDIOBJ(icon.hbmMask.Value));
+            _ = PInvoke.DeleteObject(new HGDIOBJ(icon.hbmColor.Value));
+            _ = PInvoke.DeleteObject(new HGDIOBJ(icon.hbmMask.Value));
             return new HCURSOR(cursor.Value);
         }
     }

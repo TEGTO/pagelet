@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Selection;
+using System.Drawing;
 
 namespace Pagelet.Tests.Selection;
 

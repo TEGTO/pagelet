@@ -1,7 +1,7 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Navigation;
 using Pagelet.Selection;
+using System.Drawing;
 
 namespace Pagelet.Viewer;
 

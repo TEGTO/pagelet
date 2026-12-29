@@ -1,8 +1,8 @@
-using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Navigation;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Document;
 
@@ -146,7 +146,7 @@ public sealed class PdfDocumentTests
         using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Mixed()));
         var pixels = new uint[612 * 792];
 
-        document.Render(new PageView(0, 1, 0, Dark: true, new Rectangle(0, 0, 612, 792)), pixels);
+        _ = document.Render(new PageView(0, 1, 0, Dark: true, new Rectangle(0, 0, 612, 792)), pixels);
 
         using (Assert.EnterMultipleScope())
         {
@@ -162,7 +162,7 @@ public sealed class PdfDocumentTests
         using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Mixed()));
         var pixels = new uint[100 * 100];
 
-        document.Render(new PageView(1, 1, 0, Dark: true, new Rectangle(300, 300, 100, 100)), pixels);
+        _ = document.Render(new PageView(1, 1, 0, Dark: true, new Rectangle(300, 300, 100, 100)), pixels);
 
         Assert.That(pixels, Is.All.EqualTo(Palette.DarkPaper));
     }
@@ -174,7 +174,7 @@ public sealed class PdfDocumentTests
         var whole = Render(document, 0, new Size(612, 792));
         var piece = new uint[100 * 40];
 
-        document.Render(new PageView(0, 1, 0, Dark: false, new Rectangle(70, 65, 100, 40)), piece);
+        _ = document.Render(new PageView(0, 1, 0, Dark: false, new Rectangle(70, 65, 100, 40)), piece);
 
         Assert.That(piece, Is.EqualTo(Enumerable.Range(0, 40).SelectMany(y => whole.Skip(((65 + y) * 612) + 70).Take(100))));
     }
@@ -189,7 +189,7 @@ public sealed class PdfDocumentTests
     private static uint[] Render(PdfDocument document, int rotation, Size size)
     {
         var pixels = new uint[size.Width * size.Height];
-        document.Render(new PageView(0, 1, rotation, Dark: false, new Rectangle(Point.Empty, size)), pixels);
+        _ = document.Render(new PageView(0, 1, rotation, Dark: false, new Rectangle(Point.Empty, size)), pixels);
         return pixels;
     }
 }

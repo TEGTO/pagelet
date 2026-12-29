@@ -74,7 +74,7 @@ internal sealed class TestPdf
         for (var i = 0; i < 30_000; i++)
         {
             int x = random.Next(40, 540), y = random.Next(40, 690);
-            content.Append(CultureInfo.InvariantCulture, $"0.{random.Next(10)} 0.{random.Next(10)} 0.5 RG {x} {y} m {x + random.Next(30)} {y + 9} {x + 9} {y + random.Next(30)} {x + 30} {y + 20} c S ");
+            _ = content.Append(CultureInfo.InvariantCulture, $"0.{random.Next(10)} 0.{random.Next(10)} 0.5 RG {x} {y} m {x + random.Next(30)} {y + 9} {x + 9} {y + random.Next(30)} {x + 30} {y + 20} c S ");
         }
 
         return Pages(4, content + LastBand);
@@ -239,17 +239,17 @@ internal sealed class TestPdf
         for (var i = 0; i < _objects.Count; i++)
         {
             offsets.Add(file.Length);
-            file.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{_objects[i]}\nendobj\n");
+            _ = file.Append(CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{_objects[i]}\nendobj\n");
         }
 
         var table = file.Length;
-        file.Append(CultureInfo.InvariantCulture, $"xref\n0 {_objects.Count + 1}\n0000000000 65535 f \n");
+        _ = file.Append(CultureInfo.InvariantCulture, $"xref\n0 {_objects.Count + 1}\n0000000000 65535 f \n");
         foreach (var offset in offsets)
         {
-            file.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+            _ = file.Append(CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
         }
 
-        file.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {_objects.Count + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n");
+        _ = file.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {_objects.Count + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n");
         return Encoding.ASCII.GetBytes(file.ToString());
     }
 }

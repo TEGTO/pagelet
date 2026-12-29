@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Tests.Viewer;
 
@@ -53,7 +53,7 @@ public sealed class TileTests
         }
 
         cache.BeginFrame();
-        cache.Find(Page);
+        _ = cache.Find(Page);
         cache.Trim();
 
         using (Assert.EnterMultipleScope())
@@ -87,7 +87,7 @@ public sealed class TileTests
         cache.Add(Tile(1));
         cache.Add(other);
         cache.BeginFrame();
-        cache.Find(Page);
+        _ = cache.Find(Page);
 
         cache.DropUnused(k => k.Document == Page.Document);
 

@@ -24,7 +24,7 @@ public sealed class FileLogTests
     [Test]
     public void Create_TooManyOldFiles_KeepsNewestUpToLimit()
     {
-        Directory.CreateDirectory(_directory);
+        _ = Directory.CreateDirectory(_directory);
         for (var i = 0; i < FileLog.MaxFiles + 3; i++)
         {
             File.WriteAllText(Path.Combine(_directory, $"pagelet-2026-01-{i + 1:00}_00-00-00.log"), "x");

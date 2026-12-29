@@ -1,9 +1,9 @@
-using System.Drawing;
-using Pagelet.App;
 using Pagelet.Annotations;
+using Pagelet.App;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Viewer;
 

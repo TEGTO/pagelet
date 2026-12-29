@@ -26,7 +26,7 @@ internal sealed class NoteList
     {
         if (!_closed.Remove((row.Page, row.Author)))
         {
-            _closed.Add((row.Page, row.Author));
+            _ = _closed.Add((row.Page, row.Author));
         }
 
         _rows = null;

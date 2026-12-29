@@ -1,6 +1,6 @@
-using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Tests.Annotations;
 

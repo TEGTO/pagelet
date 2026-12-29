@@ -55,7 +55,7 @@ internal sealed class FileWatch : IDisposable
     {
         try
         {
-            _quiet.Change(QuietTime, Timeout.InfiniteTimeSpan);
+            _ = _quiet.Change(QuietTime, Timeout.InfiniteTimeSpan);
         }
         catch (ObjectDisposedException)
         {

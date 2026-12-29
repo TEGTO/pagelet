@@ -14,6 +14,6 @@ internal readonly record struct Arrangement(int Columns, bool FirstAlone, bool I
         ViewMode.FacingPages => new(2, false, settings.IsContinuous),
         ViewMode.FacingWithCover => new(2, true, settings.IsContinuous),
         ViewMode.Overview => new(OverviewColumns, false, settings.IsContinuous),
-        _ => new(1, false, settings.IsContinuous),
+        ViewMode.SinglePage or _ => new(1, false, settings.IsContinuous),
     };
 }

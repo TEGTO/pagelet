@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Native;
+using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Dwm;
@@ -62,15 +62,15 @@ internal sealed unsafe class SaveDialog : IDisposable
         _buttons = PlaceButtons(_titleArea.Right, _strip.Top + Scaled(StripPadding));
         const WINDOW_STYLE Style = WINDOW_STYLE.WS_POPUP | WINDOW_STYLE.WS_CAPTION | WINDOW_STYLE.WS_SYSMENU;
         var outer = new RECT(0, 0, width, _strip.Bottom);
-        PInvoke.AdjustWindowRectExForDpi(ref outer, Style, false, 0, PInvoke.GetDpiForWindow(owner));
+        _ = PInvoke.AdjustWindowRectExForDpi(ref outer, Style, false, 0, PInvoke.GetDpiForWindow(owner));
         var size = new Size(outer.Width, outer.Height);
 
-        PInvoke.GetWindowRect(owner, out var over);
+        _ = PInvoke.GetWindowRect(owner, out var over);
         var at = new Point(over.left + ((over.Width - size.Width) / 2), over.top + ((over.Height - size.Height) / 2));
         _window = new NativeWindow("Pagelet.Question", new WindowOptions(Style: Style, Bounds: new Rectangle(at, size), Parent: owner), OnMessage);
-        PInvoke.SetWindowText(_window.Handle, question.Caption);
+        _ = PInvoke.SetWindowText(_window.Handle, question.Caption);
         int dark = palette.IsDark ? 1 : 0;
-        PInvoke.DwmSetWindowAttribute(_window.Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
+        _ = PInvoke.DwmSetWindowAttribute(_window.Handle, DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(int));
     }
 
     public static SaveChoice Ask(HWND owner, SaveQuestion question, bool isDark)
@@ -88,8 +88,8 @@ internal sealed unsafe class SaveDialog : IDisposable
 
     private SaveChoice Run(HWND owner)
     {
-        PInvoke.EnableWindow(owner, false);
-        PInvoke.ShowWindow(_window.Handle, SHOW_WINDOW_CMD.SW_SHOW);
+        _ = PInvoke.EnableWindow(owner, false);
+        _ = PInvoke.ShowWindow(_window.Handle, SHOW_WINDOW_CMD.SW_SHOW);
         while (_answer == null)
         {
             if (PInvoke.GetMessage(out var message, default, 0, 0) <= 0)
@@ -98,11 +98,11 @@ internal sealed unsafe class SaveDialog : IDisposable
                 break;
             }
 
-            PInvoke.TranslateMessage(message);
-            PInvoke.DispatchMessage(message);
+            _ = PInvoke.TranslateMessage(message);
+            _ = PInvoke.DispatchMessage(message);
         }
 
-        PInvoke.EnableWindow(owner, true); // before this window goes, or Windows would activate another program
+        _ = PInvoke.EnableWindow(owner, true); // before this window goes, or Windows would activate another program
         return _answer ?? SaveChoice.Cancel;
     }
 
@@ -122,10 +122,10 @@ internal sealed unsafe class SaveDialog : IDisposable
                 return 0;
             case PInvoke.WM_LBUTTONDOWN:
                 _pressed = ButtonAt(lParam);
-                PInvoke.SetCapture(_window.Handle);
+                _ = PInvoke.SetCapture(_window.Handle);
                 return 0;
             case PInvoke.WM_LBUTTONUP:
-                PInvoke.ReleaseCapture();
+                _ = PInvoke.ReleaseCapture();
                 if (_pressed is { } pressed && ButtonAt(lParam) == pressed)
                 {
                     _answer = Choices[pressed];
@@ -169,7 +169,7 @@ internal sealed unsafe class SaveDialog : IDisposable
     private void Focus(int button)
     {
         _focused = button % Choices.Length;
-        PInvoke.InvalidateRect(_window.Handle, (RECT*)null, false);
+        _ = PInvoke.InvalidateRect(_window.Handle, (RECT*)null, false);
     }
 
     private void Hover(int? button)
@@ -177,7 +177,7 @@ internal sealed unsafe class SaveDialog : IDisposable
         if (_hovered != button)
         {
             _hovered = button;
-            PInvoke.InvalidateRect(_window.Handle, (RECT*)null, false);
+            _ = PInvoke.InvalidateRect(_window.Handle, (RECT*)null, false);
         }
     }
 
@@ -216,14 +216,14 @@ internal sealed unsafe class SaveDialog : IDisposable
 
     private void Paint()
     {
-        PInvoke.GetClientRect(_window.Handle, out var client);
+        _ = PInvoke.GetClientRect(_window.Handle, out var client);
         var dc = PInvoke.BeginPaint(_window.Handle, out var paint);
         using (var frame = new DibSurface(new Size(client.Width, client.Height)))
         {
             frame.Fill(new Rectangle(Point.Empty, frame.Size), _palette.Bar);
             frame.Fill(_strip, _palette.Field);
             var icon = PInvoke.LoadImage(HINSTANCE.Null, new PCWSTR((char*)WarningIcon), GDI_IMAGE_TYPE.IMAGE_ICON, Scaled(IconSide), Scaled(IconSide), IMAGE_FLAGS.LR_SHARED);
-            PInvoke.DrawIconEx(frame.Dc, Scaled(Padding), Scaled(Padding), new HICON(icon.Value), Scaled(IconSide), Scaled(IconSide), 0, HBRUSH.Null, DI_FLAGS.DI_NORMAL);
+            _ = PInvoke.DrawIconEx(frame.Dc, Scaled(Padding), Scaled(Padding), new HICON(icon.Value), Scaled(IconSide), Scaled(IconSide), 0, HBRUSH.Null, DI_FLAGS.DI_NORMAL);
             _title.DrawLines(frame.Dc, _question.Title, _titleArea, _palette.Icon);
             _text.DrawLines(frame.Dc, _question.Detail, _detailArea, _palette.Muted);
             for (var i = 0; i < _buttons.Length; i++)
@@ -231,11 +231,11 @@ internal sealed unsafe class SaveDialog : IDisposable
                 DrawButton(frame, i);
             }
 
-            PInvoke.GdiFlush();
-            PInvoke.BitBlt(dc, 0, 0, client.Width, client.Height, frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
+            _ = PInvoke.GdiFlush();
+            _ = PInvoke.BitBlt(dc, 0, 0, client.Width, client.Height, frame.Dc, 0, 0, ROP_CODE.SRCCOPY);
         }
 
-        PInvoke.EndPaint(_window.Handle, paint);
+        _ = PInvoke.EndPaint(_window.Handle, paint);
     }
 
     private void DrawButton(DibSurface frame, int index)

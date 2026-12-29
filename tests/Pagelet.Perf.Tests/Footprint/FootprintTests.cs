@@ -1,8 +1,9 @@
+using Pagelet.Tests.Shared;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Pagelet.Tests.Shared;
 
 namespace Pagelet.Perf.Tests.Footprint;
+
 [Category("Footprint")]
 [NonParallelizable]
 public sealed partial class FootprintTests
@@ -125,17 +126,17 @@ public sealed partial class FootprintTests
     public async Task Scroll_WithTheWholeScreenSelected_StaysWithinBudget()
     {
         var scale = GetDpiForWindow(_app.MainWindowHandle) / 96f;
-        SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
+        _ = SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
         await Task.Delay(SettleTime);
-        SendMessageW(_app.MainWindowHandle, WmLeftDown, 1, At(150, 250));
-        SendMessageW(_app.MainWindowHandle, WmMouseMove, 1, At(150, 5000));
+        _ = SendMessageW(_app.MainWindowHandle, WmLeftDown, 1, At(150, 250));
+        _ = SendMessageW(_app.MainWindowHandle, WmMouseMove, 1, At(150, 5000));
         try
         {
             await AssertFramesAsync("scroll with a selection", Wheel(-1, 100), Wheel(1, 100));
         }
         finally
         {
-            SendMessageW(_app.MainWindowHandle, WmLeftUp, 0, At(150, 400));
+            _ = SendMessageW(_app.MainWindowHandle, WmLeftUp, 0, At(150, 400));
         }
 
         nint At(int x, int y) => ((int)(y * scale) << 16) | (int)(x * scale);
@@ -144,12 +145,12 @@ public sealed partial class FootprintTests
     [Test, Order(4)]
     public async Task ScrollThroughTheDocument_PrivateMemory_StaysWithinTheCaches()
     {
-        SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
+        _ = SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
         _app.Refresh();
         var before = _app.PrivateMemorySize64;
         for (var i = 0; i < 200; i++)
         {
-            SendMessageW(_app.MainWindowHandle, WmKeyDown, VkPageDown, 0);
+            _ = SendMessageW(_app.MainWindowHandle, WmKeyDown, VkPageDown, 0);
             await Task.Delay(20);
         }
 
@@ -171,7 +172,7 @@ public sealed partial class FootprintTests
             await Task.Delay(SettleTime);
             app.Refresh();
             var before = app.PrivateMemorySize64;
-            ShowWindow(app.MainWindowHandle, Minimize);
+            _ = ShowWindow(app.MainWindowHandle, Minimize);
             await Task.Delay(SettleTime);
             app.Refresh();
             await TestContext.Out.WriteLineAsync($"scan: {before / 1024.0 / 1024:F1} MB, minimized {app.PrivateMemorySize64 / 1024.0 / 1024:F1} MB");
@@ -194,7 +195,7 @@ public sealed partial class FootprintTests
         return Process.Start(start)!;
     }
 
-    private static IEnumerable<nint> Wheel(int direction, int count, nint keys = 0) => Enumerable.Repeat((direction * 120 << 16) | keys, count);
+    private static IEnumerable<nint> Wheel(int direction, int count, nint keys = 0) => Enumerable.Repeat(((direction * 120) << 16) | keys, count);
 
     // Other programs can only make frames slower, so a slow round is repeated and the best one counts. A real slowdown fails them all.
     private async Task AssertFramesAsync(string name, params IEnumerable<nint>[] wheel)
@@ -234,8 +235,8 @@ public sealed partial class FootprintTests
         finally
         {
             _ = SelectObject(memory, previous);
-            DeleteObject(bitmap);
-            DeleteDC(memory);
+            _ = DeleteObject(bitmap);
+            _ = DeleteDC(memory);
             _ = ReleaseDC(0, screen);
         }
     }
@@ -243,8 +244,8 @@ public sealed partial class FootprintTests
     private double FrameTime(nint wheel)
     {
         var start = Stopwatch.GetTimestamp();
-        SendMessageW(_app.MainWindowHandle, WmMouseWheel, wheel, 0);
-        RedrawWindow(_app.MainWindowHandle, 0, 0, InvalidateAndUpdateNow);
+        _ = SendMessageW(_app.MainWindowHandle, WmMouseWheel, wheel, 0);
+        _ = RedrawWindow(_app.MainWindowHandle, 0, 0, InvalidateAndUpdateNow);
         return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 

@@ -1,5 +1,5 @@
-using System.Drawing;
 using Pagelet.Navigation;
+using System.Drawing;
 
 namespace Pagelet.Tests.Navigation;
 
@@ -32,7 +32,7 @@ public sealed class NavigationTests
     {
         var history = new History();
         history.Leave(Start);
-        history.Back(End);
+        _ = history.Back(End);
         history.Leave(Start);
 
         Assert.That(history.Forward(Middle), Is.Null);

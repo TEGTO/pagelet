@@ -1,10 +1,10 @@
-using System.Drawing;
-using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Selection;
+using System.Drawing;
+using System.Globalization;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
@@ -316,10 +316,12 @@ internal sealed class DocumentView : IDisposable
                     Copied?.Invoke(copied.Text);
                     break;
                 case TileFailed failed:
-                    _broken.Add(failed.Key.Page);
+                    _ = _broken.Add(failed.Key.Page);
                     break;
                 case OpenFailed failed:
                     (Error, NeedsPassword) = (failed.Reason, failed.PasswordNeeded);
+                    break;
+                default:
                     break;
             }
         }

@@ -1,7 +1,7 @@
+using Pagelet.Native;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Pagelet.Native;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -38,7 +38,7 @@ internal sealed unsafe class InlineEdit : IDisposable
                 0, 0, 0, 0, parent, HMENU.Null, HINSTANCE.Null, null);
         }
 
-        PInvoke.SetWindowSubclass(Handle, &SubclassProc, 1, (nuint)GCHandle.ToIntPtr(_self));
+        _ = PInvoke.SetWindowSubclass(Handle, &SubclassProc, 1, (nuint)GCHandle.ToIntPtr(_self));
     }
 
     public HWND Handle { get; }
@@ -64,23 +64,23 @@ internal sealed unsafe class InlineEdit : IDisposable
         get
         {
             uint start, end;
-            PInvoke.SendMessage(Handle, PInvoke.EM_GETSEL, (nuint)(&start), (nint)(&end));
+            _ = PInvoke.SendMessage(Handle, PInvoke.EM_GETSEL, (nuint)(&start), (nint)(&end));
             return start == 0 && end > 0 && end == PInvoke.GetWindowTextLength(Handle);
         }
     }
 
     public void Place(Rectangle field, TextPainter painter)
     {
-        PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
+        _ = PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
         var height = Math.Min(field.Height, painter.LineHeight);
-        PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y + ((field.Height - height) / 2), field.Width, height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y + ((field.Height - height) / 2), field.Width, height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
     }
 
     // For one with several lines, which start at the top.
     public void Fill(Rectangle field, TextPainter painter)
     {
-        PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
-        PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y, Math.Max(0, field.Width), Math.Max(0, field.Height), SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        _ = PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
+        _ = PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y, Math.Max(0, field.Width), Math.Max(0, field.Height), SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
     }
 
     public void MoveToEnd() => PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, int.MaxValue, int.MaxValue);
@@ -88,9 +88,9 @@ internal sealed unsafe class InlineEdit : IDisposable
     public void Show()
     {
         IsVisible = true;
-        PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOW);
-        PInvoke.SetFocus(Handle);
-        PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, 0, -1);
+        _ = PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOW);
+        _ = PInvoke.SetFocus(Handle);
+        _ = PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, 0, -1);
     }
 
     public void Hide()
@@ -102,28 +102,28 @@ internal sealed unsafe class InlineEdit : IDisposable
 
         IsVisible = false; // first: hiding takes the focus away, which can lead back here
         var hadFocus = PInvoke.GetFocus() == Handle;
-        PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_HIDE);
+        _ = PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_HIDE);
         if (hadFocus)
         {
-            PInvoke.SetFocus(_parent);
+            _ = PInvoke.SetFocus(_parent);
         }
     }
 
     // Answers WM_CTLCOLOREDIT.
     public nint Colors(HDC dc, Palette palette)
     {
-        PInvoke.SetTextColor(dc, TextPainter.ColorRef(palette.Icon));
-        PInvoke.SetBkColor(dc, TextPainter.ColorRef(palette.Field));
-        PInvoke.DeleteObject(new HGDIOBJ(_brush.Value));
+        _ = PInvoke.SetTextColor(dc, TextPainter.ColorRef(palette.Icon));
+        _ = PInvoke.SetBkColor(dc, TextPainter.ColorRef(palette.Field));
+        _ = PInvoke.DeleteObject(new HGDIOBJ(_brush.Value));
         _brush = PInvoke.CreateSolidBrush(TextPainter.ColorRef(palette.Field));
         return (nint)_brush.Value;
     }
 
     public void Dispose()
     {
-        PInvoke.RemoveWindowSubclass(Handle, &SubclassProc, 1);
-        PInvoke.DestroyWindow(Handle);
-        PInvoke.DeleteObject(new HGDIOBJ(_brush.Value));
+        _ = PInvoke.RemoveWindowSubclass(Handle, &SubclassProc, 1);
+        _ = PInvoke.DestroyWindow(Handle);
+        _ = PInvoke.DeleteObject(new HGDIOBJ(_brush.Value));
         _self.Free();
     }
 
@@ -149,6 +149,8 @@ internal sealed unsafe class InlineEdit : IDisposable
                 return default;
             case PInvoke.WM_KILLFOCUS:
                 self._lostFocus?.Invoke();
+                break;
+            default:
                 break;
         }
 

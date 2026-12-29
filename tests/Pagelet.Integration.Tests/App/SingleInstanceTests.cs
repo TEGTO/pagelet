@@ -1,6 +1,6 @@
+using Pagelet.App;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Pagelet.App;
 
 namespace Pagelet.Integration.Tests.App;
 
@@ -62,7 +62,7 @@ public sealed partial class SingleInstanceTests
         while (!done())
         {
             Assert.That(clock.Elapsed, Is.LessThan(Timeout));
-            PeekMessageW(out _, 0, 0, 0, 0);
+            _ = PeekMessageW(out _, 0, 0, 0, 0);
             Thread.Sleep(1);
         }
     }

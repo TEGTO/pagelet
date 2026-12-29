@@ -1,7 +1,7 @@
-using System.Drawing;
-using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Native;
+using System.Drawing;
+using System.Globalization;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
@@ -80,7 +80,7 @@ internal static class AnnotateBar
             }
         }
 
-        items.RemoveAll(i => i.Bounds.Right > end * dpiScale);
+        _ = items.RemoveAll(i => i.Bounds.Right > end * dpiScale);
         x = end;
         foreach (var (command, tip) in Right)
         {

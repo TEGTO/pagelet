@@ -1,7 +1,7 @@
-using System.Drawing;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Integration.Tests.Viewer;
 
@@ -72,7 +72,7 @@ public sealed partial class MainWindowTests
     public void Restore_TwoTabs_ReadsOnlyTheOneOnScreenUntilTheOtherIsChosen()
     {
         string[] paths = [_folder.Write("a.pdf", TestPdf.WithPages(2)), _folder.Write("b.pdf", TestPdf.WithPages(3))];
-        _window.Restore(new Session(paths, 1), null, null);
+        _ = _window.Restore(new Session(paths, 1), null, null);
         ShowFile(paths[1]);
         var before = _window.Tabs[0].Viewport.IsEmpty;
 
@@ -98,7 +98,7 @@ public sealed partial class MainWindowTests
             Click(ViewCommand.ToggleRememberTabs);
         }
 
-        SendMessageW(_window.Handle, WmClose, 0, 0);
+        _ = SendMessageW(_window.Handle, WmClose, 0, 0);
 
         Assert.That(Path.GetFileName(_session?.ActivePath), Is.EqualTo(remember ? "b.pdf" : null));
     }

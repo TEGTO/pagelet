@@ -1,9 +1,9 @@
-using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Viewer;
+using System.Drawing;
 
 namespace Pagelet.Selection;
 
@@ -43,7 +43,7 @@ internal sealed class TextLayer(DocumentWorker worker, Viewport viewport)
     {
         foreach (var page in _pages.Keys.Where(p => p < first - KeptAround || p > last + KeptAround).ToList())
         {
-            _pages.Remove(page);
+            _ = _pages.Remove(page);
         }
     }
 
@@ -128,7 +128,7 @@ internal sealed class TextLayer(DocumentWorker worker, Viewport viewport)
     {
         if (ReferenceEquals(Results?.Query, query))
         {
-            Results!.IsComplete = true;
+            Results.IsComplete = true;
         }
     }
 
@@ -183,7 +183,7 @@ internal sealed class TextLayer(DocumentWorker worker, Viewport viewport)
         {
             TextUnit.Word => text.WordAt(point),
             TextUnit.Line => text.LineAt(point),
-            _ => new TextSpan(text.CaretAt(point), text.CaretAt(point)),
+            TextUnit.Letter or _ => new TextSpan(text.CaretAt(point), text.CaretAt(point)),
         });
     }
 

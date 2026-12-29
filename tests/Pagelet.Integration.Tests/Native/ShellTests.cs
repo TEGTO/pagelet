@@ -1,5 +1,5 @@
-using System.Runtime.InteropServices;
 using Pagelet.Native;
+using System.Runtime.InteropServices;
 
 namespace Pagelet.Integration.Tests.Native;
 
@@ -23,8 +23,8 @@ public sealed partial class ShellTests
     [TearDown]
     public void ReturnToTheUsersClipboard()
     {
-        SetProcessWindowStation(_userStation);
-        CloseWindowStation(_ownStation);
+        _ = SetProcessWindowStation(_userStation);
+        _ = CloseWindowStation(_ownStation);
     }
 
     [Test]
@@ -46,12 +46,12 @@ public sealed partial class ShellTests
         {
             var memory = GetClipboardData(UnicodeText);
             var text = Marshal.PtrToStringUni(GlobalLock(memory));
-            GlobalUnlock(memory);
+            _ = GlobalUnlock(memory);
             return text;
         }
         finally
         {
-            CloseClipboard();
+            _ = CloseClipboard();
         }
     }
 

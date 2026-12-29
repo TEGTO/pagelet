@@ -27,10 +27,10 @@ internal sealed unsafe partial class MainWindow
     {
         if (PInvoke.IsIconic(Handle))
         {
-            PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_RESTORE);
+            _ = PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_RESTORE);
         }
 
-        PInvoke.SetForegroundWindow(Handle);
+        _ = PInvoke.SetForegroundWindow(Handle);
     }
 
     private nint? OnFrameMessage(uint msg, WPARAM wParam, LPARAM lParam) => msg switch
@@ -135,7 +135,7 @@ internal sealed unsafe partial class MainWindow
                 dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE | (inFrame ? TRACKMOUSEEVENT_FLAGS.TME_NONCLIENT : 0),
                 hwndTrack = Handle,
             };
-            PInvoke.TrackMouseEvent(ref track);
+            _ = PInvoke.TrackMouseEvent(ref track);
         }
 
         (_mouse, _isMouseInFrame) = (at, inFrame);
@@ -168,22 +168,22 @@ internal sealed unsafe partial class MainWindow
             _placementBefore.length = (uint)sizeof(WINDOWPLACEMENT);
             fixed (WINDOWPLACEMENT* placement = &_placementBefore)
             {
-                PInvoke.GetWindowPlacement(Handle, placement);
+                _ = PInvoke.GetWindowPlacement(Handle, placement);
             }
 
             var screen = Monitor().rcMonitor;
-            PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)(_styleBefore & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW));
-            PInvoke.SetWindowPos(Handle, HWND.Null, screen.left, screen.top, screen.Width, screen.Height, FrameChanged);
+            _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)(_styleBefore & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW));
+            _ = PInvoke.SetWindowPos(Handle, HWND.Null, screen.left, screen.top, screen.Width, screen.Height, FrameChanged);
         }
         else
         {
-            PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)_styleBefore);
+            _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)_styleBefore);
             fixed (WINDOWPLACEMENT* placement = &_placementBefore)
             {
-                PInvoke.SetWindowPlacement(Handle, placement);
+                _ = PInvoke.SetWindowPlacement(Handle, placement);
             }
 
-            PInvoke.SetWindowPos(Handle, HWND.Null, 0, 0, 0, 0, FrameChanged | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+            _ = PInvoke.SetWindowPos(Handle, HWND.Null, 0, 0, 0, 0, FrameChanged | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
         }
 
         Resize();
@@ -192,7 +192,7 @@ internal sealed unsafe partial class MainWindow
     private MONITORINFO Monitor()
     {
         var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
-        PInvoke.GetMonitorInfo(PInvoke.MonitorFromWindow(Handle, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST), &info);
+        _ = PInvoke.GetMonitorInfo(PInvoke.MonitorFromWindow(Handle, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST), &info);
         return info;
     }
 }

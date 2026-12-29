@@ -54,7 +54,7 @@ public sealed class FileWatchTests
     {
         using var watch = new FileWatch(_path, () => _changed.Release());
 
-        _folder.Write("b.pdf", [1, 2]);
+        _ = _folder.Write("b.pdf", [1, 2]);
         File.Delete(_path);
 
         Assert.That(_changed.Wait(LongerThanQuiet), Is.False);
