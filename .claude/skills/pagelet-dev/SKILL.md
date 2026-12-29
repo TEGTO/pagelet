@@ -1,0 +1,51 @@
+---
+name: pagelet-dev
+description: Pagelet repo layout, architecture constraints, conventions, build/test/perf commands. Trigger when writing, reviewing, building or testing Pagelet code.
+---
+
+# Pagelet development
+
+Native AOT + raw Win32 PDF reader on MuPDF. Requirements, budgets and milestones: `docs/PRD.md`.
+
+## Layout
+
+```
+native/                        C wrapper around MuPDF; build.sh downloads the pinned release and builds both
+  pagelet_mupdf.h              the whole surface the app sees; Native/MuPdf.cs mirrors it
+src/Pagelet/                   the app (single WinExe project, feature folders)
+tests/Pagelet.Tests/           unit tests
+tests/Pagelet.Integration.Tests/  real MuPDF and files
+tests/Pagelet.Perf.Tests/      BenchmarkDotNet benchmarks + footprint budget tests
+tests/Shared/                  TestPdf writes PDFs by hand; Pdfs/ holds fixtures it can't make (encrypted)
+tools/compare-readers.ps1      Pagelet vs Okular vs SumatraPDF
+```
+
+## Rules
+
+- Every MuPDF call sits inside `fz_try` in the C wrapper and returns a status. An error outside `fz_try` exits the process; one crossing C# frames corrupts it.
+- One thread at a time per `PdfDocument`.
+- Saving never touches the original until a verified copy replaces it (`Saving/PdfSaver.cs`).
+- No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).
+- Every analyzer recommendation is an error. Turning a rule off needs a reason in `.editorconfig`.
+- Tests: NUnit 4 + Moq, `<Subject>Tests`, `Method_Condition_Result`, `Assert.EnterMultipleScope()`.
+- Comments explain *why*, never *what*.
+
+## Commands
+
+```bash
+./native/build.sh                                     # once, and after changing native/ (~30 s)
+dotnet build Pagelet.slnx                             # must be zero warnings
+dotnet run --project src/Pagelet -- file.pdf
+dotnet test tests/Pagelet.Tests
+dotnet test tests/Pagelet.Integration.Tests
+./coverage.sh                                         # fails below 80%
+
+# Footprint: needs vswhere on PATH for the native link
+dotnet publish src/Pagelet -c Release -r win-x64 -o artifacts/publish
+dotnet test tests/Pagelet.Perf.Tests -c Release --filter TestCategory=Footprint
+dotnet run -c Release --project tests/Pagelet.Perf.Tests -- --filter '*'
+
+# Sample PDFs for the comparison and for checking saved files in other readers
+dotnet test tests/Pagelet.Integration.Tests --filter "FullyQualifiedName=Pagelet.Integration.Tests.Samples.Write"
+powershell -File tools/compare-readers.ps1 -Runs 3
+```

@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Pagelet</AssemblyName>
+    <RootNamespace>Pagelet</RootNamespace>
+    <Product>Pagelet</Product>
+    <AssemblyTitle>Pagelet</AssemblyTitle>
+    <!-- Shown as the process description in Task Manager. -->
+    <Description>Pagelet PDF reader</Description>
+    <Copyright>Copyright (c) 2026 Eugene. AGPL-3.0 License.</Copyright>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>0.0.0</Version>
+  </PropertyGroup>
+
+  <!-- Footprint: native single exe, no JIT/runtime load. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <!-- MuPDF: linked into the published exe, a DLL beside it in debug runs and tests. -->
+  <PropertyGroup>
+    <MuPdfOutput>$(MSBuildThisFileDirectory)..\..\artifacts\native\out\</MuPdfOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DirectPInvoke Include="pagelet_mupdf" />
+    <NativeLibrary Include="$(MuPdfOutput)pagelet_mupdf_static.lib" />
+    <None Include="$(MuPdfOutput)pagelet_mupdf.dll" Link="pagelet_mupdf.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <Target Name="CheckMuPdf" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(MuPdfOutput)pagelet_mupdf.dll')" Text="MuPDF is not built yet: run ./native/build.sh once." />
+  </Target>
+
+  <ItemGroup>
+    <!-- The linker embeds the full .pdb path (local user folder) in the exe; keep only the file name. -->
+    <LinkerArg Include="/PDBALTPATH:%_PDB%" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWin32">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pagelet.Tests" />
+    <InternalsVisibleTo Include="Pagelet.Integration.Tests" />
+    <InternalsVisibleTo Include="Pagelet.Perf.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+</Project>

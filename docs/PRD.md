@@ -1,0 +1,247 @@
+# Pagelet — Product Requirements
+
+Status: v1 scope agreed · Owner: project author · Last updated: 2026-12-29
+
+## 1. Overview
+
+Pagelet is a small, fast, fully **offline** PDF reader for Windows. It opens a PDF, lets you read, search, select, bookmark and annotate it, and saves those changes into the PDF itself so other readers show them too. It replaces Okular and Adobe Reader for everyday reading, with only the features that get used.
+
+One pointer does everything: drag over text to select it, drag anywhere else to move the page. There is no separate "browse" and "select text" tool.
+
+- Platform: Windows 10 1903+ / Windows 11, x64.
+- No network code: no accounts, cloud, telemetry or update check. A web link in a PDF opens in the default browser.
+- Licence: AGPL-3.0, required by the PDF engine (MuPDF).
+
+## 2. Goals and non-goals
+
+### Goals (measurable)
+
+Budgets were corrected after M1 measured a first version. A release that misses one fails.
+
+| # | Goal | Budget |
+|---|---|---|
+| G1 | Launch → first page visible (second launch) | < 300 ms (M1: 262 ms with 100 pages, 291 ms with 3,000) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M1: 13 MB, before tabs, page cache and toolbars) |
+| G3 | Private memory after scrolling the whole document | no growth beyond the page cache limit |
+| G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
+| G5 | Scroll and zoom | < 16 ms per frame; never waits for a page to render |
+| G6 | Installed size | < 10 MB (M1: 5.2 MB) |
+| G7 | Saving | the original file survives any failure |
+
+The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
+
+### Non-goals (v1)
+
+Printing, form filling, signing, editing or reordering pages, OCR, formats other than PDF, cloud, reading aloud, plugins, an in-app updater, cross-platform builds and localization (English only).
+
+## 3. Technical constraints
+
+- C# on .NET 10 with **Native AOT**. Raw Win32 through **CsWin32** with marshaling disabled. No WinForms, WPF or web view.
+- PDF engine: **MuPDF**, built from a pinned release. PDF JavaScript is compiled out, as are formats other than PDF.
+- MuPDF is reached only through a small C wrapper in `native/`. MuPDF reports errors with `longjmp`, and an uncaught one exits the process, so every wrapper function catches errors and returns a code.
+- MuPDF is linked statically into one exe (5.2 MB). Debug runs and tests load the same code as a DLL.
+- Only one thread at a time may use a document. One worker owns it; the UI thread never waits for it, and renders that are no longer needed are cancelled.
+- No DI container, Generic Host or Microsoft.Extensions.Logging. Plain classes in feature folders, wired in `Program.cs`.
+- Settings are JSON through a source-generated `System.Text.Json` context.
+- Per-Monitor-V2 DPI awareness.
+
+## 4. Functional requirements
+
+### 4.1 Opening
+
+- FR-O1: Open through Explorer, Ctrl+O, dropping files on the window, or the command line.
+- FR-O2: Single instance. Opening another PDF adds a tab to the running window and brings it to the front. A PDF that is already open switches to its tab.
+- FR-O3: A PDF reopens at its last page, position, zoom and rotation.
+- FR-O4: A password-protected PDF asks for the password in the window. It is never stored.
+- FR-O5: The installer adds Pagelet to "Open with" for `.pdf`. Windows leaves the choice of default app to the user.
+- FR-O6: A file that cannot be opened shows the reason in its tab; other tabs keep working.
+- FR-O7: The PDF stays free for other programs to replace or delete while open. If it changes on disk, Pagelet reloads it at the same position; with unsaved changes it asks first.
+
+### 4.2 Reading
+
+- FR-R1: Continuous vertical scroll, pages centred. Wheel, touchpad, scroll bar, arrows, Space, PageUp/PageDown, Home/End.
+- FR-R2: Zoom 10–800%: Ctrl+wheel (keeps the point under the cursor in place), Ctrl+plus/minus, a zoom box, **Fit width** (default) and **Fit page**.
+- FR-R3: While a page renders, its previous image is shown stretched, then replaced by the sharp one. A page never seen before is a blank sheet, not a frozen window.
+- FR-R4: Page box `12 / 340`: type a number and Enter to jump. PDFs with their own page labels (i, ii, iii) show the label too.
+- FR-R5: Links inside the PDF jump to their target; Alt+Left / Alt+Right go back and forward. Web links show their address on hover and open in the default browser. Only `http`, `https` and `mailto` links open; others, such as links that launch a program, are ignored.
+- FR-R6: **Dark pages**: dark paper and light text, switched from the top bar or with a key and remembered. Display only, never saved into the PDF. Pictures keep their normal colours, except one that covers the whole page (a scan), which is inverted because it is the paper.
+- FR-R7: **Rotate** the view 90° left or right, all pages together. Remembered per document. Display only, never saved into the PDF. Selection, search and annotations work in every rotation.
+
+### 4.3 Pointer and text selection
+
+- FR-P1: As in SumatraPDF, what is under the cursor when a drag starts decides: on text it selects (I-beam cursor), anywhere else it moves the page (hand cursor). No tool to switch, no key to hold.
+- FR-P2: Scanned pages without text always move the page.
+- FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
+- FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
+- FR-P5: Ctrl+C copies plain text, joining lines wrapped within a paragraph.
+- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note. It goes away on Esc, a click elsewhere, or scrolling.
+
+### 4.4 Search
+
+- FR-S1: Ctrl+F opens a search box in the top bar. Results appear while typing, starting from the current page.
+- FR-S2: All matches are marked, the current one more strongly. Enter / Shift+Enter or F3 / Shift+F3 step through them, with a count (`3 / 41`).
+- FR-S3: Ignores case by default, with a match-case button.
+- FR-S4: Searching a large document never blocks reading and stops when the text changes.
+
+### 4.5 Sidebar
+
+F9 shows or hides it; its width and last panel are remembered.
+
+- FR-B1 **Contents**: the PDF's own contents tree, with the current section marked.
+- FR-B2 **Bookmarks**: your bookmarks in page order: jump, rename, delete.
+- FR-B3 **Thumbnails**: page previews, rendered only when scrolled into view.
+- FR-B4 **Notes**: every annotation in the document by page, with its text: jump, delete.
+
+### 4.6 Bookmarks
+
+- FR-M1: Ctrl+B bookmarks the current position, or removes the bookmark on this page. The name starts as the selected text, else the current section, else "Page N".
+- FR-M2: A ribbon at the page corner marks a bookmarked page.
+- FR-M3: Bookmarks are saved in the PDF's contents tree under one entry, "My bookmarks", so other readers show them. The PDF's own entries are never changed.
+
+### 4.7 Annotations and notes
+
+- FR-A1 tools: **Highlight, Underline, Strikeout** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
+- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer.
+- FR-A3: Hovering a note shows its text; clicking opens it for editing. Highlights, underlines and strikeouts can carry note text too.
+- FR-A4: Click an annotation to select it: move (except text markup), change colour, delete with Del.
+- FR-A5: Six preset colours plus the Windows colour dialog; stroke width for pen, rectangle and arrow. The last choice is remembered per tool.
+- FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save.
+- FR-A7: Saved as standard PDF annotations, so other readers show them. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
+
+### 4.8 Saving
+
+Option **"Write changes into the PDF"**, on by default.
+
+- FR-V1 **On**: changes are kept in memory until Ctrl+S. A dot on the tab marks unsaved changes. Closing the tab or window asks Save / Discard / Cancel.
+- FR-V2 **Off**: changes are kept in `%APPDATA%\pagelet` as they are made. The PDF is never touched and nothing is asked on close. They are matched to the PDF by its content, so moving or renaming the file keeps them.
+- FR-V3: Turning the option back on moves changes kept in app data into a PDF on its next save.
+- FR-V4: A save is **incremental**: changes are appended and the original bytes stay as they were. Pagelet writes a temporary file beside the PDF, reopens it to check it, then swaps it in. On any failure the original stays, the changes stay in memory, and the reason is shown.
+- FR-V5: Ctrl+Shift+S saves a copy under another name.
+- FR-V6: Read-only files, and PDFs whose permissions forbid annotating, work as in FR-V2, with a one-line notice.
+- FR-V7: A **signed** PDF warns before the first save that other readers may report the document as changed after signing.
+- FR-V8: A damaged PDF that MuPDF had to repair cannot be saved incrementally. Pagelet asks before rewriting it in full and suggests saving a copy.
+
+### 4.9 Options
+
+| Setting | Default |
+|---|---|
+| Theme (Windows / dark / light) | Windows |
+| Write changes into the PDF | on |
+| Default zoom for new documents | Fit width |
+
+- FR-OP1: Settings live in `%APPDATA%\pagelet\settings.json`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
+- FR-OP2: Options shows the app version and links to the licence and source code.
+
+## 5. UI
+
+- One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
+- Top bar: sidebar button · page box · zoom · rotate · annotation tools · search · dark pages · options.
+- Dark theme follows Darkshot: background `#1E1E24`, icons `#E6E6EB`, violet accent `#8B5CF6`. The light theme uses the same accent.
+- Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
+- Notices are one line under the top bar, not dialogs. Dialogs are only for questions that could lose data.
+- With no document open: an Open button and "or drop a PDF here".
+
+## 6. Keyboard map
+
+| Key | Action |
+|---|---|
+| Ctrl+O / Ctrl+W | Open / close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+S / Ctrl+Shift+S | Save / save a copy |
+| Ctrl+F, F3 / Shift+F3 | Search, next / previous match |
+| Ctrl+G | Go to page |
+| Ctrl+plus / Ctrl+minus | Zoom in / out |
+| Ctrl+0 / Ctrl+1 / Ctrl+2 | Fit page / 100% / fit width |
+| Ctrl+Shift+plus / Ctrl+Shift+minus | Rotate right / left |
+| Ctrl+C / Ctrl+A | Copy / select all |
+| Ctrl+B | Add or remove bookmark |
+| H U S N P T R A | Highlight, underline, strikeout, note, pen, text box, rectangle, arrow |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Alt+Left / Alt+Right | Back / forward |
+| D | Dark pages |
+| F9 / F11 | Sidebar / full screen |
+| Esc | Drop the tool, selection or search |
+
+With text selected, H, U, S and N apply to it at once.
+
+## 7. Non-functional requirements
+
+- NFR-1 Memory: rendered pages sit in one size-limited cache shared by all tabs. A closed tab returns its memory.
+- NFR-2 Idle: no timers or polling. File changes arrive as Windows notifications.
+- NFR-3 Untrusted files: every PDF is treated as hostile. No scripts, no launching programs, sizes checked before allocating. MuPDF is updated when it has a security release.
+- NFR-4 No admin rights to install or run.
+- NFR-5 Logs: `%LOCALAPPDATA%\pagelet\logs`, newest 10 launches, Warning and above in release builds. No document text or passwords.
+
+## 8. Edge cases
+
+| Case | Expected behaviour |
+|---|---|
+| Fonts not embedded in the PDF, including Chinese, Japanese and Korean | Readable, using Windows fonts. Only the 14 standard PDF fonts are bundled |
+| Thousands of pages | Opens as fast as a short one; page sizes load as needed |
+| Mixed or huge page sizes | Each page fits by its own size; very large ones render only the visible part |
+| One broken page | A placeholder for that page; the rest works |
+| File deleted while open | Stays readable; saving offers a copy |
+| Disk full or folder not writable while saving | FR-V4: original untouched, changes kept |
+| PDF open in another program that locks it | Opens if Windows allows reading; saving explains the lock |
+| Network drive goes away | A notice; the window stays responsive |
+| Windows shuts down with unsaved changes | Asks to save, like closing the window |
+
+## 9. Quality and tests
+
+- **Every warning is an error**: .NET analyzers at the Recommended level, SonarAnalyzer.CSharp, code style and nullable checks. The C wrapper builds with `/W4 /WX`. A disabled rule needs a reason in `.editorconfig`.
+- NUnit 4 + Moq, same naming as Darkshot. `coverage.sh` requires **80%** line and branch coverage.
+
+| Suite | Covers |
+|---|---|
+| Unit | Page layout, zoom and rotation, select-or-pan choice, search stepping, undo, page cache, settings |
+| Integration | Real MuPDF and files: render, text, search, annotations, bookmarks, passwords, launching the exe |
+| Saving | Original bytes unchanged at the start of the saved file, file reopens, existing bookmarks and annotations survive, failures injected at each step |
+| Perf | G1–G6 against the published exe, micro-benchmarks |
+
+Test PDFs are generated or freely licensed: long, scanned, encrypted, signed, damaged, no contents tree, no embedded fonts.
+
+**Comparison** (`tools/compare-readers.ps1`): Pagelet, Okular and SumatraPDF open the same PDFs. Repeated runs, medians, child processes counted. Measured: launch → first page visible, memory after opening and after scrolling through, idle CPU, installed size. Versions and machine are stated with the results.
+
+M1 baseline, medians of 3 runs on one machine, with Pagelet still a bare page view without toolbars, tabs or scrolling:
+
+| PDF | Reader | First page | Private memory | Working set | On disk |
+|---|---|---|---|---|---|
+| 100 pages | Pagelet | 262 ms | 12.9 MB | 23.4 MB | 5.2 MB |
+| | SumatraPDF | 446 ms | 16.5 MB | 40.5 MB | 27.5 MB |
+| | Okular 26.12.0 | 2,869 ms | 49.2 MB | 107.5 MB | 816.3 MB |
+| 3,000 pages | Pagelet | 291 ms | 16.2 MB | 26.7 MB | 5.2 MB |
+| | SumatraPDF | 573 ms | 38.1 MB | 66.1 MB | 27.5 MB |
+| | Okular 26.12.0 | 2,900 ms | 61.1 MB | 118.9 MB | 816.3 MB |
+
+## 10. Packaging
+
+- Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes.
+- `./publish.sh --version X.Y.Z` tests, builds and packs. Releases come from GitHub Actions on push to `main`.
+- Update = run a newer Setup.exe.
+- The release carries the AGPL-3.0 text, MuPDF's notices and a link to the exact source, including the MuPDF version.
+
+## 11. Milestones
+
+| M | Scope | Done when |
+|---|---|---|
+| M0 ✅ | Repo, this PRD | PRD reviewed |
+| M1 ✅ | Skeleton, strict checks, risk checks, baseline | MuPDF works from the AOT exe; a bookmark, note, text box and arrow saved into normal and encrypted PDFs show in Okular, SumatraPDF and Edge; budgets corrected |
+| M2 | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
+| M3 | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
+| M4 | Tabs, single instance, contents, thumbnails, last position | §4.1, FR-B1, FR-B3 |
+| M5 | Annotations, notes panel, undo/redo | §4.7, FR-B4 |
+| M6 | Bookmarks, saving, fallbacks | §4.6, §4.8, FR-B2, G7 |
+| M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
+
+If a risk check in M1 fails, work stops until a different approach is agreed.
+
+## 12. Open questions
+
+None.
+
+### Decided
+
+- Form filling stays out of v1. Forms still open and show their contents.
+- Signed PDFs: warn, then allow saving (FR-V7).
+- A file changed on disk reloads by itself; Pagelet asks only with unsaved changes (FR-O7).
+- Undo stops at the last save (FR-A6), because the file is reopened after saving.
