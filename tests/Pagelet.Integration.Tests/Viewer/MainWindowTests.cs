@@ -62,6 +62,8 @@ public sealed partial class MainWindowTests
     private readonly List<string> _asked = [];
     private static readonly byte[] PressedKeys = new byte[256];
 
+    private static readonly AppSettings Settings = new() { Theme = Theme.Dark, DefaultZoom = DefaultZoom.FitWidth, SmoothScrolling = false };
+
     private SaveChoice _answer;
     private ChangeStore _changes = null!;
 
@@ -80,8 +82,8 @@ public sealed partial class MainWindowTests
         _asked.Clear();
         _changes = new ChangeStore(ChangesPath);
         _answer = SaveChoice.Cancel;
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
-            (_, question) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, _changes));
+        _window = new MainWindow(Settings, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
+            (_, question) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
@@ -132,7 +134,7 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(5));
 
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < 60; i++)
         {
             SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
         }
@@ -260,7 +262,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(_saved!.DarkPages, Is.True);
+            Assert.That((_saved!.DarkPages, _saved.Theme), Is.EqualTo((true, Theme.Dark)));
             Assert.That(PagePixels(), Has.None.EqualTo(0xFFFFFFu));
         }
     }
@@ -275,6 +277,23 @@ public sealed partial class MainWindowTests
         SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentPage, Is.EqualTo(6));
+    }
+
+    [Test]
+    public void PageButtons_DownDownUp_StepWholePages()
+    {
+        Open(TestPdf.WithPages(9));
+
+        Click(ViewCommand.NextPage);
+        Click(ViewCommand.NextPage);
+        var third = (Viewport.CurrentPage, Viewport.Bounds(2).Top);
+        Click(ViewCommand.PreviousPage);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(third, Is.EqualTo((2, Viewport.Layout.Margin)));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(1));
+        }
     }
 
     [Test]
@@ -316,6 +335,19 @@ public sealed partial class MainWindowTests
         SendMessageW(Editor, WmKeyDown, VkReturn, 0);
 
         Assert.That(Viewport.CurrentFactor, Is.EqualTo(2.5f).Within(0.001));
+    }
+
+    [Test]
+    public void Press_BesideText_ShowsTheClosedHandAtOnce()
+    {
+        OpenArticle();
+        var at = OnPage(0, 400, 300);
+
+        SendMessageW(_window.Handle, WmLeftDown, 1, At(at));
+        var pressed = ShapeAt(at);
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(at));
+
+        Assert.That((pressed, ShapeAt(at)), Is.EqualTo((PointerShape.ClosedHand, PointerShape.Arrow)));
     }
 
     [Test]
@@ -505,9 +537,9 @@ public sealed partial class MainWindowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(ShapeAt(OnPage(0, 110, 188)), Is.EqualTo(PointerShape.Text));
-            Assert.That(ShapeAt(OnPage(0, 400, 300)), Is.EqualTo(PointerShape.OpenHand));
+            Assert.That(ShapeAt(OnPage(0, 400, 300)), Is.EqualTo(PointerShape.Arrow));
             Assert.That(ShapeAt(OnPage(0, 90, 62)), Is.EqualTo(PointerShape.Link));
-            Assert.That(ShapeAt(OnPage(0, 160, 122)), Is.EqualTo(PointerShape.OpenHand));
+            Assert.That(ShapeAt(OnPage(0, 160, 122)), Is.EqualTo(PointerShape.Arrow));
             Assert.That(ShapeAt(new Point(5, 5)), Is.EqualTo(PointerShape.Arrow));
             Assert.That(SendMessageW(_window.Handle, WmSetCursor, _window.Handle, 1), Is.EqualTo((nint)1));
         }
@@ -1188,7 +1220,11 @@ public sealed partial class MainWindowTests
         Pump();
     }
 
-    private void Key(int key) => SendMessageW(_window.Handle, WmKeyDown, key, 0);
+    private void Key(int key)
+    {
+        SetKeyboardState(PressedKeys);
+        SendMessageW(_window.Handle, WmKeyDown, key, 0);
+    }
 
     private void Type(string text)
     {
@@ -1265,6 +1301,10 @@ public sealed partial class MainWindowTests
         public int X;
         public int Y;
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RedrawWindow(nint window, nint area, nint region, uint flags);
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int GetWindowTextW(nint window, [Out] char[] text, int capacity);

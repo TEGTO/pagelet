@@ -73,6 +73,25 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void BookmarksPanel_MouseOnPencilOrBin_KnowsWhichOne()
+    {
+        Open(TestPdf.WithPages(2));
+        Key(VkF9);
+        Click(ViewCommand.ShowBookmarks);
+        PressBookmark(1);
+
+        ViewCommand?[] seen = [HoveredAt(100), HoveredAt(60), HoveredAt(25)];
+
+        Assert.That(seen, Is.EqualTo(new ViewCommand?[] { null, ViewCommand.RenameBookmark, ViewCommand.Delete }));
+
+        ViewCommand? HoveredAt(int fromRight)
+        {
+            SendMessageW(_window.Handle, WmMouseMove, 0, At(BookmarkRow(fromRight)));
+            return _window.Hovered;
+        }
+    }
+
+    [Test]
     public void BookmarksPanel_JumpRenameAndDelete_ChangeTheBookmark()
     {
         Open(TestPdf.WithPages(9));

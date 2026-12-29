@@ -9,6 +9,9 @@ namespace Pagelet.Viewer;
 // The open documents: switching, closing, reloading and unlocking them.
 internal sealed unsafe partial class MainWindow
 {
+    // What is on screen, half a screen ahead and a page to go back to. Everything beyond only costs memory: most pages are drawn again in a few milliseconds.
+    private const double CachedScreens = 3.5;
+    private const long LeastCache = 16 << 20;
     private const long CacheLimit = 48 << 20;
     private const int PasswordWidth = 260;
     private const int PasswordHeight = 30;
@@ -64,6 +67,8 @@ internal sealed unsafe partial class MainWindow
     private DocumentView NewView(string path, DocumentWorker worker, bool triedPassword = false)
     {
         var view = new DocumentView(worker, path, _cache) { Copied = _actions.CopyText, TriedPassword = triedPassword };
+        view.Viewport.Arrange(Arrangement.From(_settings));
+        view.Annotations.Author = _settings.Author;
         worker.NotifyWith(() => PInvoke.PostMessage(Handle, WmDocumentReady, 0, 0));
         return view;
     }

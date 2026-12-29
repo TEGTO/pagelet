@@ -29,7 +29,6 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
         Key(VkF6);
-        Click(ViewCommand.Pen);
 
         Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
         WaitForNotes(1);
@@ -184,18 +183,16 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
         AddRectangle();
-        var edge = OnPage(0, 300, 330);
+        var edge = OnPage(0, 300, 317);
 
         Drag(edge, edge);
         Click(ViewCommand.Color3);
         PumpUntil(() => Notes.On(0)[0].Color == ToolStyles.Colors[2]);
         Click(ViewCommand.CustomColor);
         PumpUntil(() => Notes.On(0)[0].Color == PickedColor);
-        Drag(edge, OnPage(0, 340, 340));
+        Drag(edge, OnPage(0, 340, 327));
         PumpUntil(() => Notes.On(0)[0].Area.X > 330);
         var moved = Notes.On(0)[0].Area;
-        var newEdge = OnPage(0, 340, 340);
-        Drag(newEdge, newEdge);
         Key(VkDelete);
         WaitForNotes(0);
 
@@ -390,11 +387,11 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Notes.IsListed);
         var listed = Notes.All.Select(n => n.Page).ToList();
 
-        var row = NoteRow(1, fromRight: 100);
+        var row = NoteRow(5, fromRight: 100);
         Drag(row, row);
         PumpUntil(() => _window.View!.IsSettled);
         var shown = (Viewport.CurrentPage, Notes.Selected?.Text);
-        var bin = NoteRow(1, fromRight: 25);
+        var bin = NoteRow(5, fromRight: 25);
         Drag(bin, bin);
         PumpUntil(() => Notes.All.Count == 1);
         Viewport.ScrollTo(0, 0);
@@ -407,6 +404,26 @@ public sealed partial class MainWindowTests
             Assert.That(shown, Is.EqualTo((20, "Far away")));
             Assert.That(Viewport.CurrentPage, Is.EqualTo(20));
             Assert.That(_saved!.SidebarPanel, Is.EqualTo(SidebarPanel.Notes));
+        }
+    }
+
+    [Test]
+    public void NotesPanel_ClickOnAPage_FoldsItsNotes()
+    {
+        Open(TestPdf.Annotated());
+        Key(VkF9);
+        Click(ViewCommand.ShowNotes);
+        PumpUntil(() => Notes.IsListed);
+        Pump();
+        var all = _window.View!.NoteRows.Count;
+
+        Drag(NoteRow(0, fromRight: 100), NoteRow(0, fromRight: 100));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Notes.All.Select(n => n.Author).Distinct(), Is.EquivalentTo(["Ann", string.Empty]));
+            Assert.That(all, Is.EqualTo(Notes.All.Count + 2));
+            Assert.That(_window.View!.NoteRows.Count, Is.EqualTo(1));
         }
     }
 
@@ -447,6 +464,16 @@ public sealed partial class MainWindowTests
             var area = _window.PageArea();
             return new Point(area.Left + (area.Width / 2) + offset, area.Top + (area.Height / 2) + offset);
         }
+    }
+
+    [Test]
+    public void Annotation_Added_CarriesTheNameOfTheWindowsUser()
+    {
+        OpenArticle();
+
+        AddRectangle();
+
+        Assert.That(Notes.On(0)[0].Author, Is.Not.Empty.And.EqualTo(Account.Name));
     }
 
     private void AddRectangle()

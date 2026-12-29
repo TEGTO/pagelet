@@ -22,6 +22,7 @@ internal sealed unsafe class InlineEdit : IDisposable
     private readonly Func<int, bool> _key;
     private readonly Action? _lostFocus;
     private readonly bool _hasLines;
+    private readonly bool _isShort;
     private bool _swallowLetter;
     private HBRUSH _brush;
 
@@ -29,6 +30,7 @@ internal sealed unsafe class InlineEdit : IDisposable
     {
         (_parent, _key, _lostFocus) = (parent, key, lostFocus);
         _hasLines = (style & PInvoke.ES_MULTILINE) != 0;
+        _isShort = (style & PInvoke.ES_CENTER) != 0;
         _self = GCHandle.Alloc(this);
         fixed (char* name = "EDIT")
         {
@@ -55,6 +57,16 @@ internal sealed unsafe class InlineEdit : IDisposable
             }
         }
         set => PInvoke.SetWindowText(Handle, value);
+    }
+
+    private bool IsAllSelected
+    {
+        get
+        {
+            uint start, end;
+            PInvoke.SendMessage(Handle, PInvoke.EM_GETSEL, (nuint)(&start), (nint)(&end));
+            return start == 0 && end > 0 && end == PInvoke.GetWindowTextLength(Handle);
+        }
     }
 
     public void Place(Rectangle field, TextPainter painter)
@@ -131,6 +143,9 @@ internal sealed unsafe class InlineEdit : IDisposable
                 break;
             // The edit box beeps at letters it has no use for, such as the one Ctrl+F makes.
             case PInvoke.WM_CHAR when wParam.Value is VkEscape || (wParam.Value == VkReturn && !self._hasLines) || (self._swallowLetter && wParam.Value is <= LastControlLetter and not Backspace):
+                return default;
+            // A double click on the field opens the box and then lands in it: what is typed next would go into the old number instead of replacing it.
+            case PInvoke.WM_LBUTTONDOWN when self._isShort && self.IsAllSelected:
                 return default;
             case PInvoke.WM_KILLFOCUS:
                 self._lostFocus?.Invoke();

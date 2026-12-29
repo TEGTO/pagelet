@@ -15,11 +15,12 @@ internal enum AnnotationKind
     TextBox = 6,
     Rectangle = 7,
     Arrow = 8,
+    Squiggly = 9,
 }
 
 internal static class AnnotationKinds
 {
-    public static bool IsTextMarkup(this AnnotationKind kind) => kind is AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.StrikeOut;
+    public static bool IsTextMarkup(this AnnotationKind kind) => kind is AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.StrikeOut or AnnotationKind.Squiggly;
 
     public static bool HasWidth(this AnnotationKind kind) => kind is AnnotationKind.Pen or AnnotationKind.Rectangle or AnnotationKind.Arrow;
 
@@ -29,6 +30,7 @@ internal static class AnnotationKinds
         AnnotationKind.Highlight => "Highlight",
         AnnotationKind.Underline => "Underline",
         AnnotationKind.StrikeOut => "Strikeout",
+        AnnotationKind.Squiggly => "Squiggly",
         AnnotationKind.Pen => "Drawing",
         AnnotationKind.TextBox => "Text box",
         AnnotationKind.Rectangle => "Rectangle",
@@ -37,11 +39,11 @@ internal static class AnnotationKinds
     };
 }
 
-// Points are on the unrotated page. Colours are 0xFFRRGGBB.
-internal sealed record NewAnnotation(AnnotationKind Kind, int Page, PointF[] Points, uint Color, float Width = 0, string Text = "");
+// Points are on the unrotated page. Colours are 0xFFRRGGBB. Without an author it gets the name of the Windows user.
+internal sealed record NewAnnotation(AnnotationKind Kind, int Page, PointF[] Points, uint Color, float Width = 0, string Text = "", string Author = "");
 
 // Lines are the strokes of a pen or an arrow, or two corners of each marked line of text.
-internal sealed record Annotation(int Id, int Page, AnnotationKind Kind, RectangleF Area, uint Color, float Width, PointF[][] Lines, string Text)
+internal sealed record Annotation(int Id, int Page, AnnotationKind Kind, RectangleF Area, uint Color, float Width, PointF[][] Lines, string Text, string Author = "")
 {
     public bool IsEditable => Kind != AnnotationKind.Other;
 
@@ -50,7 +52,7 @@ internal sealed record Annotation(int Id, int Page, AnnotationKind Kind, Rectang
     // Whether a click there is meant for it. What lies inside a rectangle stays within reach.
     public bool Touches(PointF at, float slack) => Kind switch
     {
-        AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.StrikeOut => Array.Exists(Lines, l => RectangleF.FromLTRB(l[0].X, l[0].Y, l[1].X, l[1].Y).Contains(at)),
+        _ when Kind.IsTextMarkup() => Array.Exists(Lines, l => RectangleF.FromLTRB(l[0].X, l[0].Y, l[1].X, l[1].Y).Contains(at)),
         AnnotationKind.Pen or AnnotationKind.Arrow => Array.Exists(Lines, l => IsNear(l, at, slack + (Width / 2))),
         AnnotationKind.Rectangle => RectangleF.Inflate(Area, slack, slack).Contains(at) && !RectangleF.Inflate(Area, -slack - Width, -slack - Width).Contains(at),
         _ => Area.Contains(at),

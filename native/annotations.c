@@ -9,6 +9,7 @@
 
 // Stands for a line break in annotation texts, which are sent one per line.
 #define TEXT_LINE_BREAK 0x1F
+#define AUTHOR_END 0x1E
 
 static int kind_of(enum pdf_annot_type type)
 {
@@ -18,6 +19,7 @@ static int kind_of(enum pdf_annot_type type)
     case PDF_ANNOT_HIGHLIGHT: return PGL_HIGHLIGHT;
     case PDF_ANNOT_UNDERLINE: return PGL_UNDERLINE;
     case PDF_ANNOT_STRIKE_OUT: return PGL_STRIKE_OUT;
+    case PDF_ANNOT_SQUIGGLY: return PGL_SQUIGGLY;
     case PDF_ANNOT_INK: return PGL_PEN;
     case PDF_ANNOT_FREE_TEXT: return PGL_TEXT_BOX;
     case PDF_ANNOT_SQUARE: return PGL_RECTANGLE;
@@ -34,6 +36,7 @@ static enum pdf_annot_type type_of(fz_context *ctx, int kind)
     case PGL_HIGHLIGHT: return PDF_ANNOT_HIGHLIGHT;
     case PGL_UNDERLINE: return PDF_ANNOT_UNDERLINE;
     case PGL_STRIKE_OUT: return PDF_ANNOT_STRIKE_OUT;
+    case PGL_SQUIGGLY: return PDF_ANNOT_SQUIGGLY;
     case PGL_PEN: return PDF_ANNOT_INK;
     case PGL_TEXT_BOX: return PDF_ANNOT_FREE_TEXT;
     case PGL_RECTANGLE: return PDF_ANNOT_SQUARE;
@@ -118,6 +121,7 @@ static void append_lines(fz_context *ctx, fz_buffer *text, pdf_annot *annot)
     case PDF_ANNOT_HIGHLIGHT:
     case PDF_ANNOT_UNDERLINE:
     case PDF_ANNOT_STRIKE_OUT:
+    case PDF_ANNOT_SQUIGGLY:
         count = pdf_annot_quad_point_count(ctx, annot);
         fz_append_printf(ctx, text, " %d", count);
         for (i = 0; i < count; i++)
@@ -154,12 +158,25 @@ static void append_lines(fz_context *ctx, fz_buffer *text, pdf_annot *annot)
     }
 }
 
+// Keeps to one line and leaves the separators to us.
+static void append_text(fz_context *ctx, fz_buffer *text, const char *c)
+{
+    for (; *c; c++)
+    {
+        if (*c == '\r' && c[1] == '\n')
+            continue;
+        if (*c == '\r' || *c == '\n')
+            fz_append_byte(ctx, text, TEXT_LINE_BREAK);
+        else
+            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' ');
+    }
+}
+
 static void append_annotation(fz_context *ctx, fz_buffer *text, pdf_annot *annot)
 {
     int kind = kind_of(pdf_annot_type(ctx, annot));
     int flags = pdf_annot_flags(ctx, annot);
     int id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
-    const char *c;
     fz_rect area;
     if (flags & (PDF_ANNOT_IS_HIDDEN | PDF_ANNOT_IS_NO_VIEW))
         return;
@@ -176,15 +193,9 @@ static void append_annotation(fz_context *ctx, fz_buffer *text, pdf_annot *annot
     else
         append_lines(ctx, text, annot);
     fz_append_byte(ctx, text, ' ');
-    for (c = pdf_annot_contents(ctx, annot); *c; c++)
-    {
-        if (*c == '\r' && c[1] == '\n')
-            continue;
-        if (*c == '\r' || *c == '\n')
-            fz_append_byte(ctx, text, TEXT_LINE_BREAK);
-        else
-            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' ');
-    }
+    append_text(ctx, text, pdf_dict_get_text_string(ctx, pdf_annot_obj(ctx, annot), PDF_NAME(T)));
+    fz_append_byte(ctx, text, AUTHOR_END);
+    append_text(ctx, text, pdf_annot_contents(ctx, annot));
     fz_append_byte(ctx, text, '\n');
 }
 
@@ -272,7 +283,7 @@ static void fill(fz_context *ctx, pdf_annot *annot, const pgl_annotation *values
         pdf_set_annot_contents(ctx, annot, text);
 }
 
-pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text)
+pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text, const char *author)
 {
     fz_context *ctx = document->ctx;
     pdf_page *loaded = NULL;
@@ -288,6 +299,8 @@ pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annota
         loaded = pdf_load_page(ctx, document->pdf, page);
         annot = pdf_create_annot(ctx, loaded, type_of(ctx, values->kind));
         fill(ctx, annot, values, points, text);
+        if (*author)
+            pdf_set_annot_author(ctx, annot, author);
         pdf_update_annot(ctx, annot);
     }
     fz_always(ctx)
@@ -309,6 +322,33 @@ typedef struct
     int remove;
 } change;
 
+static void transform_strokes(fz_context *ctx, pdf_annot *annot, fz_matrix matrix)
+{
+    int strokes = pdf_annot_ink_list_count(ctx, annot), total = 0, i, k, next = 0;
+    int *counts = NULL;
+    fz_point *points = NULL;
+    fz_var(counts);
+    fz_var(points);
+    fz_try(ctx)
+    {
+        counts = fz_malloc_array(ctx, strokes, int);
+        for (i = 0; i < strokes; i++)
+            total += counts[i] = pdf_annot_ink_list_stroke_count(ctx, annot, i);
+        points = fz_malloc_array(ctx, total, fz_point);
+        for (i = 0; i < strokes; i++)
+            for (k = 0; k < counts[i]; k++)
+                points[next++] = fz_transform_point(pdf_annot_ink_list_stroke_vertex(ctx, annot, i, k), matrix);
+        pdf_set_annot_ink_list(ctx, annot, strokes, counts, points);
+    }
+    fz_always(ctx)
+    {
+        fz_free(ctx, counts);
+        fz_free(ctx, points);
+    }
+    fz_catch(ctx)
+        fz_rethrow(ctx);
+}
+
 static void move(fz_context *ctx, pdf_annot *annot, float dx, float dy)
 {
     fz_matrix shift = fz_translate(dx, dy);
@@ -322,34 +362,56 @@ static void move(fz_context *ctx, pdf_annot *annot, float dx, float dy)
         break;
     }
     case PDF_ANNOT_INK:
+        transform_strokes(ctx, annot, shift);
+        break;
+    default:
+        pdf_set_annot_rect(ctx, annot, fz_transform_rect(pdf_annot_rect(ctx, annot), shift));
+        break;
+    }
+}
+
+static fz_rect stroke_bounds(fz_context *ctx, pdf_annot *annot)
+{
+    fz_rect bounds = fz_empty_rect;
+    int i, k, strokes = pdf_annot_ink_list_count(ctx, annot), started = 0;
+    for (i = 0; i < strokes; i++)
+        for (k = 0; k < pdf_annot_ink_list_stroke_count(ctx, annot, i); k++)
+        {
+            fz_point point = pdf_annot_ink_list_stroke_vertex(ctx, annot, i, k);
+            if (!started++)
+                bounds = fz_make_rect(point.x, point.y, point.x, point.y);
+            bounds = fz_include_point_in_rect(bounds, point);
+        }
+    return bounds;
+}
+
+static float ratio(float from, float to)
+{
+    return from > 0.01f ? fz_max(to, 0.01f) / from : 1;
+}
+
+// For an arrow the area goes from its start to its end.
+static void resize(fz_context *ctx, pdf_annot *annot, const float *area)
+{
+    fz_rect to = fz_make_rect(area[0], area[1], area[2], area[3]);
+    switch (pdf_annot_type(ctx, annot))
     {
-        int strokes = pdf_annot_ink_list_count(ctx, annot), total = 0, i, k, next = 0;
-        int *counts = NULL;
-        fz_point *points = NULL;
-        fz_var(counts);
-        fz_var(points);
-        fz_try(ctx)
-        {
-            counts = fz_malloc_array(ctx, strokes, int);
-            for (i = 0; i < strokes; i++)
-                total += counts[i] = pdf_annot_ink_list_stroke_count(ctx, annot, i);
-            points = fz_malloc_array(ctx, total, fz_point);
-            for (i = 0; i < strokes; i++)
-                for (k = 0; k < counts[i]; k++)
-                    points[next++] = fz_transform_point(pdf_annot_ink_list_stroke_vertex(ctx, annot, i, k), shift);
-            pdf_set_annot_ink_list(ctx, annot, strokes, counts, points);
-        }
-        fz_always(ctx)
-        {
-            fz_free(ctx, counts);
-            fz_free(ctx, points);
-        }
-        fz_catch(ctx)
-            fz_rethrow(ctx);
+    case PDF_ANNOT_LINE:
+        pdf_set_annot_line(ctx, annot, fz_make_point(area[0], area[1]), fz_make_point(area[2], area[3]));
+        break;
+    case PDF_ANNOT_INK:
+    {
+        // The room for the drawn width stays the same, so only what is inside it is stretched.
+        fz_rect outer = pdf_bound_annot(ctx, annot), from = stroke_bounds(ctx, annot);
+        float x = to.x0 + from.x0 - outer.x0, y = to.y0 + from.y0 - outer.y0;
+        fz_matrix matrix = fz_pre_scale(fz_translate(x, y),
+            ratio(from.x1 - from.x0, to.x1 + from.x1 - outer.x1 - x),
+            ratio(from.y1 - from.y0, to.y1 + from.y1 - outer.y1 - y));
+        transform_strokes(ctx, annot, fz_pre_translate(matrix, -from.x0, -from.y0));
         break;
     }
     default:
-        pdf_set_annot_rect(ctx, annot, fz_transform_rect(pdf_annot_rect(ctx, annot), shift));
+        pdf_set_annot_rect(ctx, annot, to);
         break;
     }
 }
@@ -379,7 +441,7 @@ static pgl_status apply(pgl_document *document, int page, int id, const change *
             if (values->text)
                 pdf_set_annot_contents(ctx, annot, values->text);
             if (values->area)
-                pdf_set_annot_rect(ctx, annot, fz_make_rect(values->area[0], values->area[1], values->area[2], values->area[3]));
+                resize(ctx, annot, values->area);
             if (values->dx != 0 || values->dy != 0)
                 move(ctx, annot, values->dx, values->dy);
             pdf_update_annot(ctx, annot);

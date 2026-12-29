@@ -10,15 +10,15 @@ A small, fast PDF reader for Windows with annotations and bookmarks. One native 
 
 | Feature | What it does |
 |---|---|
-| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, full screen, dark pages. PDFs reopen where you left them |
-| Annotate | Highlight, underline, strikeout, note, pen, text box, rectangle and arrow, with undo and redo |
+| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, one or more pages side by side, full screen, dark mode, smooth scrolling. PDFs reopen where you left them |
+| Annotate | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle and arrow, with undo and redo |
 | Bookmarks | Ctrl+B marks the place; they are listed in the sidebar |
 | Works elsewhere | Annotations and bookmarks are saved the standard PDF way, so other readers show them |
 | Safe saving | Changes are appended to the PDF and checked before the file is replaced. Or keep them outside the PDF and never touch it |
 
 ![A page of Alice in Wonderland with a highlight, an underline, a note and a rectangle, and the list of notes beside it](docs/images/light.png)
 
-![The same page in the dark theme with dark pages, with the contents beside it](docs/images/dark.png)
+![The same page in dark mode, with the contents beside it](docs/images/dark.png)
 
 ## Install
 
@@ -28,9 +28,9 @@ A small, fast PDF reader for Windows with annotations and bookmarks. One native 
 
 Setup installs Pagelet for the current user, with a Start menu shortcut and an "Open with" entry for PDFs. To open PDFs with it by default: right-click a PDF → **Open with → Choose another app → Pagelet → Always**.
 
-**Update:** save your work and close Pagelet, then run the `Pagelet-win-Setup.exe` of a newer release. Pagelet does not check for updates itself.
+**Update:** save your work and close Pagelet first (Setup ends a running copy without asking), then run the `Pagelet-win-Setup.exe` of a newer release. Pagelet does not check for updates itself.
 
-**Uninstall:** Windows Settings → Apps → Installed apps → Pagelet. Settings, and annotations kept outside PDFs, stay in `%APPDATA%\pagelet`; logs in `%LOCALAPPDATA%\pagelet`.
+**Uninstall:** Windows Settings → Apps → Installed apps → Pagelet. Settings, and annotations kept outside PDFs, stay in `%APPDATA%\pagelet`; delete that folder too for a clean removal.
 
 ## Use
 
@@ -45,10 +45,10 @@ Setup installs Pagelet for the current user, with a Start menu shortcut and an "
 | Ctrl+0 / Ctrl+1 / Ctrl+2 | Fit page / 100% / fit width |
 | Ctrl+Shift+plus / Ctrl+Shift+minus | Rotate right / left |
 | Ctrl+B | Add or remove a bookmark |
-| H U S N P T R A | Highlight, underline, strikeout, note, pen, text box, rectangle, arrow |
+| H U S G N P T R A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, arrow |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward after following a link |
-| D | Dark pages |
+| D | Dark mode |
 | F6 / F9 / F11 | Annotation tools / sidebar / full screen |
 | Ctrl+comma | Options |
 
@@ -66,9 +66,9 @@ Pagelet does not print, fill in forms, sign, or edit pages.
 | First page, colour scan at 300 dpi | 424 ms | 2,234 ms | 1,537 ms |
 | Private memory, 100 pages of text | 20 MB | 42 MB | 93 MB |
 | Private memory, colour scan | 72 MB | 110 MB | 90 MB |
-| App size on disk | 7.2 MB | 27.5 MB | 782 MB |
+| App files on disk | 7.2 MB | 27.5 MB | 782 MB |
 
-The installer's updater adds another 4 MB to Pagelet. Both other readers do far more: Okular reads many formats, and SumatraPDF, built on MuPDF too, also prints.
+Installed with Setup, Pagelet takes 18 MB: the installer keeps its updater and a packed copy beside the app. Both other readers do far more: Okular reads many formats, and SumatraPDF, built on MuPDF too, also prints.
 
 <sub>Medians of 3 launches on one machine (Intel Core i5-12400F, Windows 11) with generated PDFs, measured by `tools/compare-readers.ps1`. An illustration, not a proper benchmark.</sub>
 

@@ -27,6 +27,74 @@ public sealed class ViewportTests
     }
 
     [Test]
+    public void GlideBy_Twice_ApproachesTheSumWithoutPassingIt()
+    {
+        var at = new List<double>();
+        _viewport.GlideBy(0, 100, TimeSpan.Zero);
+        _viewport.Glide(TimeSpan.FromMilliseconds(10));
+        at.Add(_viewport.Y);
+        _viewport.GlideBy(0, 100, TimeSpan.FromMilliseconds(10));
+        for (var time = 20; time <= 400; time += 10)
+        {
+            _viewport.Glide(TimeSpan.FromMilliseconds(time));
+            at.Add(_viewport.Y);
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(at, Is.Ordered);
+            Assert.That(at[0], Is.InRange(1, 99));
+            Assert.That(at[^1], Is.EqualTo(200));
+            Assert.That(_viewport.IsGliding, Is.False);
+        }
+    }
+
+    [Test]
+    public void GlideBy_BeyondTheStart_EndsThere()
+    {
+        _viewport.GlideBy(0, -100, TimeSpan.Zero);
+        _viewport.Glide(TimeSpan.FromMilliseconds(10));
+
+        Assert.That((_viewport.Y, _viewport.IsGliding), Is.EqualTo((0.0, false)));
+    }
+
+    [Test]
+    public void OneAtATime_PlaceNearTheEndOfAPage_StaysOnThatPage()
+    {
+        _viewport.Arrange(new Arrangement(1, false, IsContinuous: false));
+
+        _viewport.GoTo(3, new PointF(0, 790));
+
+        Assert.That(_viewport.VisiblePages, Is.EqualTo((3, 3)));
+    }
+
+    [Test]
+    public void OneAtATime_ManySmallSteps_TurnOnlyAfterSomeWay()
+    {
+        _viewport.Arrange(new Arrangement(1, false, IsContinuous: false));
+        _viewport.ScrollBy(0, 1e6);
+        var pages = new List<int>();
+
+        for (var i = 0; i < 6; i++)
+        {
+            _viewport.ScrollBy(0, 10);
+            pages.Add(_viewport.CurrentPage);
+        }
+
+        Assert.That(pages, Is.EqualTo([0, 0, 1, 1, 1, 1]));
+    }
+
+    [Test]
+    public void ScrollTo_WhileGliding_EndsTheGlide()
+    {
+        _viewport.GlideBy(0, 100, TimeSpan.Zero);
+        _viewport.ScrollTo(0, 500);
+        _viewport.Glide(TimeSpan.FromSeconds(1));
+
+        Assert.That(_viewport.Y, Is.EqualTo(500));
+    }
+
+    [Test]
     public void NoPages_AnyCommand_DoesNothing()
     {
         var empty = new Viewport();

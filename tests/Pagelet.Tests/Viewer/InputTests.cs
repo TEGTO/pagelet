@@ -41,6 +41,20 @@ public sealed class InputTests
         }
     }
 
+    [TestCase(984, false)]
+    [TestCase(1600, true)]
+    public void TopBar_EnoughRoom_HasEveryButtonAndThePagesInTheMiddle(int width, bool searching)
+    {
+        var items = TopBar.Items(new Rectangle(0, 36, width, 40), 1, searching);
+        var pages = items.Single(i => i.Command == ViewCommand.EditPage).Bounds;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(pages.Left + (pages.Width / 2), Is.EqualTo(width / 2).Within(1));
+            Assert.That(items.Select(i => i.Command), Is.SupersetOf([ViewCommand.PreviousPage, ViewCommand.NextPage, ViewCommand.RotateRight, ViewCommand.Annotate, ViewCommand.DarkPages]));
+        }
+    }
+
     [TestCase(1000)]
     [TestCase(420)]
     public void TopBar_Searching_NeverOverlapsAndStaysInTheWindow(int width)
@@ -83,6 +97,8 @@ public sealed class InputTests
 
     [TestCase("150%", 1.5f)]
     [TestCase(" 80 ", 0.8f)]
+    [TestCase("%80", 0.8f)]
+    [TestCase("62,5", 0.625f)]
     [TestCase("abc", null)]
     [TestCase("-5", null)]
     public void ParseZoom_TypedText_ReadsPercent(string text, float? expected) =>

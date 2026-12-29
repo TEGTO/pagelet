@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using Pagelet.Annotations;
@@ -17,7 +18,8 @@ namespace Pagelet.Viewer;
 // What the window does outside itself.
 internal sealed record WindowActions(Action<AppSettings> SaveSettings, Action<string> OpenAddress, Action<string> CopyText,
     Func<string, DocumentState?> RecallDocument, Action<IReadOnlyList<(string Path, DocumentState State)>> KeepStates,
-    Func<HWND, SaveQuestion, SaveChoice> AskToSave, Func<HWND, string, string?> PickCopy, Func<HWND, uint, uint?> PickColor, ChangeStore Changes);
+    Func<HWND, SaveQuestion, SaveChoice> AskToSave, Func<HWND, string, string?> PickCopy, Func<HWND, uint, uint?> PickColor,
+    Func<HWND, Point, IReadOnlyList<MenuItem?>, bool, MenuItem?> PickFromMenu, ChangeStore Changes);
 
 // What the mouse is over, and how its cursor looks there. A tab's close button also counts as its tab.
 internal readonly record struct Hover(ViewCommand? Command, int? Tab, int? SidebarRow, PointerShape Shape, string? Address, bool OnSelectionBar, Annotation? Annotation);
@@ -35,7 +37,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private const nuint EdgeTimer = 1;
     private const uint EdgeTimerMilliseconds = 15;
     private const int WheelNotch = 120;
-    private const float WheelStep = 110;
+    private const float WheelLine = 16;
     private const float LineStep = 48;
     private const float ZoomStep = 1.2f;
     private const float ScreenOverlap = 0.1f;
@@ -59,6 +61,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private DibSurface? _frame;
     private InlineEdit? _edit;
     private Action<string> _acceptEdit = _ => { };
+    private bool _acceptsOnLeaving;
     private InlineEdit? _rename;
     private Action<string> _acceptRename = _ => { };
     private InlineEdit? _search;
@@ -69,7 +72,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private Point? _mouse;
     private SelectionBarState? _selectionBar;
     private BarToolTips? _tips;
-    private Rectangle? _tipsFor;
+    private (Rectangle?, bool) _tipsFor;
     private Drag _drag;
     private Point _dragStart;
     private double _dragX;
@@ -98,6 +101,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     public PointerShape Shape => _hover.Shape;
 
+    public ViewCommand? Hovered => _hover.Command;
+
     public string? Address => _hover.Address;
 
     public Rectangle? SelectionBarBounds => SelectionItems is { Count: > 0 } items ? SelectionBar.Bounds(items, _dpiScale) : null;
@@ -107,6 +112,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     [
         .. OptionsItems, // on top of the others
         .. SelectionItems,
+        .. NoticeItems,
         .. _isFullScreen ? [] : TitleBar.Buttons(ClientSize.Width, _dpiScale, _tabs.Count, IsMaximized),
         .. ShowsBar ? TopBar.Items(Bar, _dpiScale, IsSearching) : [],
         .. ShowsAnnotateBar ? AnnotateBar.Items(AnnotateRow, _dpiScale, StyledKind != null, _tool?.Kind.HasWidth() == true) : [],
@@ -146,6 +152,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private Rectangle Bar => new(0, TabsHeight, ClientSize.Width, ShowsBar ? TopBar.Height(_dpiScale) : 0);
 
+    private bool ShowsBookmarkList => HasSidebar && _settings.SidebarPanel == SidebarPanel.Bookmarks;
+
     private bool HasSidebar => _settings.ShowSidebar && _view != null && !_isFullScreen;
 
     private Rectangle SidebarArea
@@ -163,7 +171,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private bool IsSearching => _search is { IsVisible: true };
 
-    private static TimeSpan Now => TimeSpan.FromMilliseconds(Environment.TickCount64);
+    private static TimeSpan Now => Stopwatch.GetElapsedTime(0);
 
     private PagePointer NewPointer(DocumentView view) =>
         new(view.Viewport, view.Text, view.Annotations, _dpiScale, TimeSpan.FromMilliseconds(PInvoke.GetDoubleClickTime())) { Tool = _tool };
@@ -177,19 +185,22 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_SIZE => Done(Resize),
         WmDocumentReady => Done(CollectAll),
         WmEditorDone => Done(DropFinishedEditors),
+        PInvoke.WM_LBUTTONDOWN or PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN when EndAutoScroll() => 0,
         PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN => KeyDown((int)wParam.Value),
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ScreenPoint(lParam), (int)wParam.Value, horizontal: false)),
         PInvoke.WM_MOUSEHWHEEL => Done(() => Wheel(-(short)(wParam.Value >> 16), ScreenPoint(lParam), (int)wParam.Value, horizontal: true)),
         PInvoke.WM_LBUTTONDOWN => Done(() => MouseDown(ClientPoint(lParam), ((int)wParam.Value & MkShift) != 0)),
         PInvoke.WM_MOUSEMOVE => Done(() => MouseMove(ClientPoint(lParam))),
         PInvoke.WM_MOUSELEAVE => Done(() => MouseLeave(fromFrame: false)),
-        PInvoke.WM_MBUTTONDOWN => Done(() => CloseTab(TabAt(ClientPoint(lParam)) ?? -1)),
+        PInvoke.WM_MBUTTONDOWN => Done(() => MiddleDown(ClientPoint(lParam))),
+        PInvoke.WM_MBUTTONUP => Done(MiddleUp),
         PInvoke.WM_LBUTTONUP => Done(() => MouseUp(ClientPoint(lParam))),
         PInvoke.WM_CAPTURECHANGED => Done(() =>
         {
-            _drag = Drag.None;
+            (_drag, _autoScrollFrom) = (Drag.None, null);
             _pointer?.Cancel();
         }),
+        PInvoke.WM_CONTEXTMENU => OpenMenu(lParam),
         PInvoke.WM_SETCURSOR => SetCursor(new HWND((void*)wParam.Value), (uint)lParam.Value & 0xFFFF),
         PInvoke.WM_TIMER => Done(ScrollAtEdge),
         PInvoke.WM_COMMAND when wParam.Value >> 16 == PInvoke.EN_CHANGE && _search?.Handle.Value == (void*)lParam.Value => Done(SearchTextChanged),
@@ -256,7 +267,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 ShowOptions(true);
                 return;
             case ViewCommand.DarkPages:
-                Change(_settings with { DarkPages = !_settings.DarkPages });
+                var isDark = !_settings.DarkPages;
+                Change(_settings with { DarkPages = isDark, Theme = isDark ? Theme.Dark : Theme.Light });
+                ApplyTheme();
+                return;
+            case ViewCommand.ViewMode:
+                ChooseViewMode();
                 return;
             case ViewCommand.ToggleSidebar when !_isFullScreen:
                 Change(_settings with { ShowSidebar = !_settings.ShowSidebar });
@@ -270,12 +286,20 @@ internal sealed unsafe partial class MainWindow : IDisposable
             case ViewCommand.ShowBookmarks:
                 Change(_settings with { SidebarPanel = SidebarPanel.Bookmarks });
                 return;
+            case ViewCommand.ToggleBookmarkList:
+                Change(_settings with { ShowSidebar = !ShowsBookmarkList, SidebarPanel = SidebarPanel.Bookmarks });
+                return;
+            case ViewCommand.ToggleScrollBars:
+                Change(_settings with { ShowScrollBars = !_settings.ShowScrollBars });
+                return;
             case ViewCommand.ShowNotes:
                 Change(_settings with { SidebarPanel = SidebarPanel.Notes });
                 return;
             case ViewCommand.Annotate:
-                _settings = _settings with { ShowAnnotateBar = !ShowsAnnotateBar };
-                TakeTool(null);
+                var opens = !ShowsAnnotateBar;
+                _settings = _settings with { ShowAnnotateBar = opens };
+                _view?.Annotations.Select(null);
+                TakeTool(opens && _view is { Annotations.Obstacle: null } ? new Tool(AnnotationKind.Pen, _settings.Tools[AnnotationKind.Pen]) : null);
                 _actions.SaveSettings(_settings);
                 return;
             case ViewCommand.CloseTab:
@@ -331,7 +355,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 });
                 break;
             case ViewCommand.EditZoom:
-                Edit(command, ZoomText(viewport), text =>
+                Edit(command, ZoomText(viewport).TrimEnd('%'), text =>
                 {
                     if (ParseZoom(text) is { } factor)
                     {
@@ -362,6 +386,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
             case ViewCommand.RotateRight:
                 viewport.Rotate(90);
                 break;
+            case ViewCommand.PreviousPage:
+                viewport.StepPage(-1, _settings.SmoothScrolling ? Now : null);
+                break;
+            case ViewCommand.NextPage:
+                viewport.StepPage(1, _settings.SmoothScrolling ? Now : null);
+                break;
             case ViewCommand.PageUp:
                 PageStep(viewport, -1);
                 break;
@@ -369,16 +399,16 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 PageStep(viewport, 1);
                 break;
             case ViewCommand.LineUp:
-                viewport.ScrollBy(0, -LineStep * _dpiScale);
+                Scroll(viewport, 0, -LineStep * _dpiScale);
                 break;
             case ViewCommand.LineDown:
-                viewport.ScrollBy(0, LineStep * _dpiScale);
+                Scroll(viewport, 0, LineStep * _dpiScale);
                 break;
             case ViewCommand.ScrollLeft:
-                viewport.ScrollBy(-LineStep * _dpiScale, 0);
+                Scroll(viewport, -LineStep * _dpiScale, 0);
                 break;
             case ViewCommand.ScrollRight:
-                viewport.ScrollBy(LineStep * _dpiScale, 0);
+                Scroll(viewport, LineStep * _dpiScale, 0);
                 break;
             case ViewCommand.Start:
                 viewport.ScrollTo(viewport.X, 0);
@@ -432,31 +462,44 @@ internal sealed unsafe partial class MainWindow : IDisposable
         Resize();
     }
 
-    private static void PageStep(Viewport viewport, int direction)
+    private void Scroll(Viewport viewport, double x, double y)
     {
-        if (viewport.Zoom.Mode == ZoomMode.FitPage)
+        if (_settings.SmoothScrolling)
         {
-            viewport.GoTo(viewport.CurrentPage + direction);
+            viewport.GlideBy(x, y, Now);
         }
         else
         {
-            viewport.ScrollBy(0, direction * viewport.Size.Height * (1 - ScreenOverlap));
+            viewport.ScrollBy(x, y);
+        }
+    }
+
+    private void PageStep(Viewport viewport, int direction)
+    {
+        // With the annotation tools open not all of the page is visible, so its end would be skipped.
+        if (viewport.Zoom.Mode == ZoomMode.FitPage && !ShowsAnnotateBar)
+        {
+            viewport.StepPage(direction);
+        }
+        else
+        {
+            Scroll(viewport, 0, direction * viewport.Size.Height * (1 - ScreenOverlap));
         }
     }
 
     internal static float? ParseZoom(string text) =>
-        float.TryParse(text.Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) && percent > 0 ? percent / 100 : null;
+        float.TryParse(text.Replace("%", string.Empty).Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) && percent > 0 ? percent / 100 : null;
 
     private static string ZoomText(Viewport viewport) => string.Create(CultureInfo.InvariantCulture, $"{viewport.CurrentFactor * 100:F0}%");
 
-    private void Edit(ViewCommand field, string text, Action<string> accept)
+    private void Edit(ViewCommand field, string text, Action<string> accept, bool acceptsOnLeaving = false)
     {
-        _edit ??= new InlineEdit(Handle, PInvoke.ES_CENTER, EditKey, lostFocus: HideEdit);
-        _acceptEdit = accept;
+        _edit ??= new InlineEdit(Handle, PInvoke.ES_CENTER, EditKey, lostFocus: LeaveEdit);
+        (_acceptEdit, _acceptsOnLeaving) = (accept, acceptsOnLeaving);
         _edit.Text = text;
         _edit.Show();
         Resize(); // in full screen this brings the bar
-        _edit.Place(BarItems.First(i => i.Command == field).Bounds, _text);
+        _edit.Place(BarItems.Concat(OptionsItems).First(i => i.Command == field).Bounds, _text);
     }
 
     private void Rename(DocumentView view, Bookmark bookmark, Rectangle field)
@@ -493,6 +536,18 @@ internal sealed unsafe partial class MainWindow : IDisposable
         return true;
     }
 
+    private void LeaveEdit()
+    {
+        if (_edit is { IsVisible: true })
+        {
+            HideEdit();
+            if (_acceptsOnLeaving)
+            {
+                _acceptEdit(_edit.Text);
+            }
+        }
+    }
+
     private void HideEdit()
     {
         if (_edit is { IsVisible: true })
@@ -502,7 +557,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    // Enter accepts; Esc or a click elsewhere gives up.
+    // Enter accepts and Esc gives up. So does a click elsewhere, except in the options.
     private bool EditKey(int key)
     {
         if (KeyMap.Find(key, ctrl: false, shift: false) == ViewCommand.Cancel)
@@ -603,11 +658,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         EndEditing(accept: true);
+        EndAutoScroll();
         var isZoom = (keys & MkControl) != 0;
         if (!isZoom && !horizontal && Sidebar is { } sidebar && SidebarArea.Contains(at))
         {
             _rename?.Hide();
-            sidebar.Rows.ScrollTo(sidebar.Rows.Y - (delta * WheelStep * _dpiScale / WheelNotch));
+            sidebar.Rows.ScrollTo(sidebar.Rows.Y - WheelDistance(delta, sidebar.ListArea.Height));
         }
         else if (isZoom)
         {
@@ -616,16 +672,33 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
         else
         {
-            var distance = -delta * WheelStep * _dpiScale / WheelNotch;
             var sideways = horizontal || (keys & MkShift) != 0;
-            view.Viewport.ScrollBy(sideways ? distance : 0, sideways ? 0 : distance);
+            var distance = -WheelDistance(delta, sideways ? view.Viewport.Size.Width : view.Viewport.Size.Height);
+            var (x, y) = sideways ? (distance, 0f) : (0f, distance);
+            if (delta % WheelNotch == 0)
+            {
+                Scroll(view.Viewport, x, y);
+            }
+            else
+            {
+                view.Viewport.ScrollBy(x, y); // a touchpad: its many small steps are smooth already and should not lag
+            }
         }
 
         Redraw();
     }
 
+    // As far as the mouse settings of Windows say: some lines, or a whole screen.
+    private float WheelDistance(int delta, int screen)
+    {
+        uint lines = 3;
+        PInvoke.SystemParametersInfo(SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+        return delta / (float)WheelNotch * (lines == uint.MaxValue ? screen : Math.Min(lines * WheelLine * _dpiScale, screen));
+    }
+
     private void MouseDown(Point at, bool shift)
     {
+        _view?.Viewport.Stop();
         PInvoke.SetFocus(Handle);
         // With Shift the click extends the selection, even below the toolbar beside it.
         if (!(shift && SelectionBarBounds?.Contains(at) == true) && CommandAt(at) is { } command)
@@ -693,6 +766,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
         else
         {
             _pointer!.Press(OnPageArea(at), shift, Now);
+            _mouse = at;
+            UpdateHover();
         }
 
         PInvoke.SetCapture(Handle);
@@ -799,6 +874,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void MouseMove(Point at)
     {
         TrackMouse(at, inFrame: false);
+        if (_autoScrollFrom != null)
+        {
+            Redraw();
+            return;
+        }
+
         if (_view is { } view && (_drag != Drag.None || _pointer!.IsDragging))
         {
             var viewport = view.Viewport;
@@ -859,9 +940,19 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private Hover HoverAt(Point at)
     {
+        if (_autoScrollFrom != null)
+        {
+            return new Hover(null, null, null, PointerShape.Move, null, false, null);
+        }
+
         if (OptionsBounds?.Contains(at) == true)
         {
             return new Hover(CommandAt(at), null, null, PointerShape.Arrow, null, false, null);
+        }
+
+        if (NoticeItems is [var close] && close.Bounds.Contains(at) && _pointer is not { IsDragging: true })
+        {
+            return new Hover(close.Command, null, null, PointerShape.Arrow, null, false, null);
         }
 
         var tab = TabAt(at);
@@ -878,7 +969,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (!_pointer!.IsDragging && (!PageArea().Contains(at) || IsOnScrollBar(view.Viewport, at)))
         {
-            return hover with { SidebarRow = Sidebar?.RowAt(at) };
+            return Sidebar is { } sidebar ? hover with { SidebarRow = sidebar.RowAt(at), Command = sidebar.ButtonAt(at) ?? hover.Command } : hover;
         }
 
         var shape = _pointer.ShapeAt(OnPageArea(at));
@@ -972,7 +1063,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         _rename?.Hide();
-        _view?.Viewport.Resize(PageArea().Size, PixelsPerPoint);
+        var area = PageArea().Size;
+        _cache.Limit = Math.Clamp((long)(CachedScreens * 4 * area.Width * area.Height), LeastCache, CacheLimit);
+        _view?.Viewport.Resize(PageArea().Size, PixelsPerPoint, AnnotateRow.Height);
         LayoutBar();
         PlaceEditor();
         AskForPassword();
@@ -1035,6 +1128,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         PInvoke.EndPaint(Handle, paint);
+        if (_view is { Viewport.IsGliding: true } || !AutoScrollSpeed.IsEmpty)
+        {
+            PInvoke.DwmFlush(); // waits for the screen, so each of its frames gets one step
+            Redraw();
+        }
     }
 
     private void Compose(DibSurface frame)
@@ -1042,21 +1140,23 @@ internal sealed unsafe partial class MainWindow : IDisposable
         var area = PageArea();
         if (_view is { } view)
         {
+            view.Viewport.Glide(Now);
+            AutoScroll(view.Viewport);
             view.Collect(); // before drawing, or a finished tile would be asked for again
             if (_selectionBar is { } selectionBar && !selectionBar.IsAt(view.Viewport))
             {
                 _selectionBar = null;
             }
 
-            if (SelectionBarBounds != _tipsFor)
+            if ((SelectionBarBounds, view.Notice != null) != _tipsFor)
             {
-                _tipsFor = SelectionBarBounds;
+                _tipsFor = (SelectionBarBounds, view.Notice != null);
                 UpdateToolTips();
             }
 
             UpdateHover();
             _cache.BeginFrame();
-            var thumbnails = Sidebar?.Draw(frame, _palette, _settings.DarkPages, _hover.SidebarRow, _drag == Drag.SidebarThumb, _text) ?? [];
+            var thumbnails = Sidebar?.Draw(frame, _palette, _settings.DarkPages, _hover.SidebarRow, _hover.Command, _drag == Drag.SidebarThumb, _text) ?? [];
             if (HasSidebar)
             {
                 Viewer.Sidebar.DrawItems(frame, SidebarArea, _dpiScale, _palette, _settings.SidebarPanel, _hover.Command);
@@ -1065,6 +1165,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             view.Draw(frame, area, _palette, _settings.DarkPages, _text, thumbnails);
             DrawScrollBars(frame, area, view.Viewport);
             DrawAddress(frame, area);
+            DrawAutoScroll(frame, area);
             DrawAnnotating(frame, area, view);
             if (view.NeedsPassword)
             {
@@ -1147,9 +1248,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private int MinThumb => (int)(32 * _dpiScale);
 
     private ScrollBar VerticalBar(Viewport viewport) =>
-        new(viewport.Size.Height, viewport.Size.Height, viewport.IsEmpty ? 0 : viewport.Layout.Height, viewport.Y, MinThumb);
+        new(viewport.Size.Height, viewport.Size.Height, viewport.IsEmpty || !_settings.ShowScrollBars ? 0 : viewport.Layout.Height, viewport.Y, MinThumb);
 
-    private ScrollBar HorizontalBar(Viewport viewport) => new(viewport.Size.Width, viewport.Size.Width, viewport.Layout.Width, viewport.X, MinThumb);
+    private ScrollBar HorizontalBar(Viewport viewport) => new(viewport.Size.Width, viewport.Size.Width, _settings.ShowScrollBars ? viewport.Layout.Width : 0, viewport.X, MinThumb);
 
     private Size ClientSize
     {

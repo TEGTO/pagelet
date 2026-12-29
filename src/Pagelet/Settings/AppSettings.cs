@@ -16,6 +16,14 @@ internal enum DefaultZoom
     ActualSize,
 }
 
+internal enum ViewMode
+{
+    SinglePage,
+    FacingPages,
+    FacingWithCover,
+    Overview,
+}
+
 internal enum SidebarPanel
 {
     Contents,
@@ -29,7 +37,19 @@ internal sealed record AppSettings
     public Theme Theme { get; init; } = Theme.Windows;
 
     // For a PDF that was not open before.
-    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitWidth;
+    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitPage;
+
+    public ViewMode ViewMode { get; init; } = ViewMode.SinglePage;
+
+    // Otherwise one row of pages is shown at a time.
+    public bool IsContinuous { get; init; } = true;
+
+    public bool SmoothScrolling { get; init; } = true;
+
+    public bool ShowScrollBars { get; init; } = true;
+
+    // Of new annotations; empty for the name of the Windows user.
+    public string Author { get; init; } = string.Empty;
 
     public bool DarkPages { get; init; }
 

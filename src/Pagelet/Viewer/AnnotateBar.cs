@@ -21,6 +21,7 @@ internal static class AnnotateBar
         (ViewCommand.Highlight, AnnotationKind.Highlight, "Highlight (H)"),
         (ViewCommand.Underline, AnnotationKind.Underline, "Underline (U)"),
         (ViewCommand.StrikeOut, AnnotationKind.StrikeOut, "Strikeout (S)"),
+        (ViewCommand.Squiggly, AnnotationKind.Squiggly, "Squiggly (G)"),
         (ViewCommand.Note, AnnotationKind.Note, "Note (N)"),
         (ViewCommand.Pen, AnnotationKind.Pen, "Pen (P)"),
         (ViewCommand.TextBox, AnnotationKind.TextBox, "Text box (T)"),

@@ -14,7 +14,7 @@ internal static class SelectionBar
     private const int Distance = 14;
 
     private static readonly BarItem[] Copy = [new(ViewCommand.Copy, default, "Copy (Ctrl+C)")];
-    private static readonly BarItem[] ForText = [.. Copy, .. AnnotateBar.Tools.Take(4).Select(t => new BarItem(t.Command, default, t.Tip))];
+    private static readonly BarItem[] ForText = [.. Copy, .. AnnotateBar.Tools.Take(5).Select(t => new BarItem(t.Command, default, t.Tip))];
     private static readonly BarItem[] ForAnnotation =
         [.. Swatches.Commands.Select(c => new BarItem(c.Command, default, c.Tip)), new(ViewCommand.EditNote, default, "Text"), new(ViewCommand.Delete, default, "Delete (Del)")];
 

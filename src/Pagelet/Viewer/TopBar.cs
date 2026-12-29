@@ -28,19 +28,28 @@ internal static class TopBar
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Left =
     [
         (ViewCommand.ToggleSidebar, Button, Gap, "Sidebar (F9)"),
-        (ViewCommand.EditPage, PageField, Group, "Go to page (Ctrl+G)"),
         (ViewCommand.ZoomOut, Button, Group, "Zoom out (Ctrl+minus)"),
         (ViewCommand.EditZoom, ZoomField, Gap, "Zoom"),
         (ViewCommand.ZoomIn, Button, Gap, "Zoom in (Ctrl+plus)"),
         (ViewCommand.FitWidth, Button, Group, "Fit width (Ctrl+2)"),
         (ViewCommand.FitPage, Button, Gap, "Fit page (Ctrl+0)"),
+        (ViewCommand.ViewMode, Button, Gap, "View mode"),
         (ViewCommand.RotateLeft, Button, Group, "Rotate left (Ctrl+Shift+minus)"),
         (ViewCommand.RotateRight, Button, Gap, "Rotate right (Ctrl+Shift+plus)"),
-        (ViewCommand.Annotate, Button, Group, "Annotate (F6)"),
-        (ViewCommand.DarkPages, Button, Gap, "Dark pages (D)"),
     ];
 
-    private static readonly (ViewCommand Command, int Width, int Before, string Tip) OptionsButton = (ViewCommand.Options, Button, Gap, "Options (Ctrl+comma)");
+    private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Pages =
+    [
+        (ViewCommand.PreviousPage, Button, 0, "Previous page"),
+        (ViewCommand.EditPage, PageField, Gap, "Go to page (Ctrl+G)"),
+        (ViewCommand.NextPage, Button, Gap, "Next page"),
+    ];
+
+    private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Modes =
+        [(ViewCommand.Annotate, Button, 0, "Annotate (F6)"), (ViewCommand.DarkPages, Button, Gap, "Dark mode (D)")];
+
+    private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Search =
+        [(ViewCommand.Find, Button, Group, "Search (Ctrl+F)"), (ViewCommand.Options, Button, Gap, "Options (Ctrl+comma)")];
 
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Searching =
     [
@@ -49,29 +58,36 @@ internal static class TopBar
         (ViewCommand.FindPrevious, Button, Gap, "Previous match (Shift+F3)"),
         (ViewCommand.FindNext, Button, Gap, "Next match (F3)"),
         (ViewCommand.CloseFind, Button, Gap, "Close search (Esc)"),
-        OptionsButton,
+        (ViewCommand.Options, Button, Gap, "Options (Ctrl+comma)"),
     ];
 
     public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
 
-    // From left to right. In a narrow window the search box takes the place of the buttons it would cover.
+    // From left to right, with the pages in the middle as long as both sides leave room for that.
+    // In a narrow window the search box shrinks first; then the buttons it would cover go, from the middle outwards.
     public static IReadOnlyList<BarItem> Items(Rectangle bar, float dpiScale, bool searching)
     {
-        var width = bar.Width;
-        var left = Arrange(Left, bar.Top, 0, dpiScale);
-        var field = SearchField;
-        var others = Searching.Sum(i => i.Before + i.Width) - SearchField + Group;
+        float width = bar.Width / dpiScale, pagesWidth = Length(Pages) + Group;
+        var right = searching ? Searching : Search;
         if (searching)
         {
-            var free = (width / dpiScale) - (left[^1].Bounds.Right / dpiScale) - others;
-            field = (int)Math.Clamp(free, MinSearchField, SearchField);
+            var free = width - Length(Left) - pagesWidth - Length(Modes) - (Length(Searching) - SearchField) - (2 * Group);
+            var field = (int)Math.Clamp(free, MinSearchField, SearchField);
+            right = [.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)];
         }
 
-        var right = searching
-            ? Arrange([.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)], bar.Top, (width / dpiScale) - others - field, dpiScale)
-            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)"), OptionsButton], bar.Top, (width / dpiScale) - Group - (2 * Button) - Gap, dpiScale);
-        return [.. left.Where(i => i.Bounds.Right <= right[0].Bounds.Left), .. right];
+        if (!searching || width - Group - Length(right) - Length(Modes) >= Length(Left) + pagesWidth + Group)
+        {
+            right = [.. Modes, .. right];
+        }
+
+        var end = Arrange(right, bar.Top, width - Group - Length(right), dpiScale);
+        var middle = Math.Min(Math.Max((width - Length(Pages)) / 2, Length(Left) + Group), (end[0].Bounds.Left / dpiScale) - pagesWidth);
+        var pages = Arrange(Pages, bar.Top, middle, dpiScale);
+        return [.. Arrange(Left, bar.Top, 0, dpiScale).Where(i => i.Bounds.Right <= pages[0].Bounds.Left), .. pages.Where(_ => middle >= 0), .. end];
     }
+
+    private static int Length((ViewCommand Command, int Width, int Before, string Tip)[] items) => items.Sum(i => i.Before + i.Width);
 
     // Where the typed text goes: the number of matches takes the end of the field.
     public static Rectangle SearchText(Rectangle bar, float dpiScale)

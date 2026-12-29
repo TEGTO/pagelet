@@ -20,6 +20,7 @@ internal sealed unsafe partial class MainWindow
     private const int EditorWidth = 260;
     private const int EditorHeight = 110;
     private const int BubbleWidth = 300;
+    private const int NoticeHeight = 30;
 
     // Closed once the worker has answered. True after a save, false while an edit is still on its way.
     private readonly Dictionary<DocumentView, bool> _closing = [];
@@ -72,6 +73,24 @@ internal sealed unsafe partial class MainWindow
 
             var origin = PageArea().Location;
             return [.. items.Select(i => i with { Bounds = i.Bounds with { X = i.Bounds.X + origin.X, Y = i.Bounds.Y + origin.Y } })];
+        }
+    }
+
+    private Rectangle NoticeStrip
+    {
+        get
+        {
+            var area = PageArea();
+            return area with { Height = Math.Min(area.Height, (int)(NoticeHeight * _dpiScale)) };
+        }
+    }
+
+    private IReadOnlyList<BarItem> NoticeItems
+    {
+        get
+        {
+            var strip = NoticeStrip;
+            return _view?.Notice == null ? [] : [new(ViewCommand.CloseNotice, strip with { X = strip.Right - strip.Height, Width = strip.Height }, "Close")];
         }
     }
 
@@ -430,10 +449,17 @@ internal sealed unsafe partial class MainWindow
 
         if (view.Notice is { } notice)
         {
-            var strip = area with { Height = Math.Min(area.Height, (int)(30 * _dpiScale)) };
+            var strip = NoticeStrip;
             frame.Fill(strip, _palette.Field);
-            strip.Inflate(-(int)(12 * _dpiScale), 0);
-            _text.Draw(frame.Dc, notice, strip, _palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            var close = NoticeItems[0];
+            if (_hover.Command == close.Command)
+            {
+                frame.Fill(Rectangle.Intersect(close.Bounds, area), _palette.Hover);
+            }
+
+            Icons.Draw(close.Command, frame.Pixels(), frame.Size.Width, area, close.Bounds, _dpiScale, _palette.Icon);
+            var text = Rectangle.FromLTRB(strip.Left + (int)(12 * _dpiScale), strip.Top, close.Bounds.Left, strip.Bottom);
+            _text.Draw(frame.Dc, notice, text, _palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
         }
     }
 
