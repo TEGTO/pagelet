@@ -43,6 +43,10 @@ internal sealed unsafe partial class MainWindow
         {
             view.Restore(state);
         }
+        else
+        {
+            view.Viewport.SetZoom(StartZoom);
+        }
 
         if (index >= 0)
         {

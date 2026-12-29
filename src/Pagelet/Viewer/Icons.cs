@@ -54,6 +54,12 @@ internal static class Icons
     private static readonly PointF[][] Square = [Box(3.5f, 3.5f, 9, 9)];
     private static readonly PointF[][] Squares = [Box(3.5f, 5.5f, 7, 7), [new(5.5f, 5.5f), new(5.5f, 3.5f), new(12.5f, 3.5f), new(12.5f, 10.5f), new(10.5f, 10.5f)]];
 
+    private static readonly PointF[][] Sliders =
+    [
+        [new(1.5f, 5), new(8.3f, 5)], Arc(10.3f, 5, 2, 0, 360), [new(12.3f, 5), new(14.5f, 5)],
+        [new(1.5f, 11), new(3.7f, 11)], Arc(5.7f, 11, 2, 0, 360), [new(7.7f, 11), new(14.5f, 11)],
+    ];
+
     private static readonly PointF[][] Ribbon = [[new(4, 2), new(12, 2), new(12, 14), new(8, 10.5f), new(4, 14), new(4, 2)]];
     private static readonly PointF[][] Pencil = [[new(2.5f, 13.5f), new(3.3f, 10.2f), new(11, 2.5f), new(13.5f, 5), new(5.8f, 12.7f), new(2.5f, 13.5f)], [new(9.3f, 4.2f), new(11.8f, 6.7f)]];
     private static readonly PointF[][] Marker = [[new(5, 7.5f), new(10, 1.5f), new(13, 4), new(8, 10), new(5, 10), new(5, 7.5f)], [new(5, 10), new(3.5f, 11.3f)], [new(2, 14), new(14, 14)]];
@@ -123,6 +129,7 @@ internal static class Icons
         [ViewCommand.Maximize] = Square,
         [ViewCommand.Restore] = Squares,
         [ViewCommand.CloseWindow] = Cross,
+        [ViewCommand.Options] = Sliders,
     };
 
     public static void Draw(ViewCommand command, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color) =>

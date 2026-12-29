@@ -39,6 +39,9 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 - Saving never touches the original until a verified copy replaces it (`Saving/PdfSaver.cs`).
 - Changes kept outside the PDF (`Saving/ChangeStore.cs`) are the bytes an incremental save would append, keyed by the PDF's length and hash. `native/file_stream.c` opens PDF + bytes as one file. MuPDF ends the undo history on every write, so `native/saving.c` writes inside an operation it abandons and restores the document's save state.
 - The worker decides per edit where changes go (`KeepsOutside`) and says so in `PagesEdited.IsKept`. A risky save answers `SaveNeedsConsent`; the window asks and calls `Save` again.
+- Buttons are `BarItem`s with a `ViewCommand`, also in `OptionsPanel`; `BarItems` lists what is on top first.
+- `App/InstallerHooks`: Velopack starts the exe with `--veloapp-*`; without its library. Never run `--veloapp-install` in a test: it writes to the real registry.
+- `NativeAotVersion` in `Directory.Build.targets` pins the compiler and runtime that go into the exe. A push to `main` with `feat`, `fix` or `perf` commits publishes a release.
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).
 - Every analyzer recommendation is an error. Turning a rule off needs a reason in `.editorconfig`.
 - Tests: NUnit 4 + Moq, `<Subject>Tests`, `Method_Condition_Result`, `Assert.EnterMultipleScope()`.
@@ -54,7 +57,7 @@ dotnet test tests/Pagelet.Tests
 dotnet test tests/Pagelet.Integration.Tests          # window tests want the foreground: one run at a time
 ./coverage.sh                                         # fails below 80%
 
-./publish.sh                                          # build, tests, AOT publish, footprint budgets
+./publish.sh --version 1.0.0                          # tests, AOT publish, footprint budgets, installer in artifacts/releases
 dotnet run -c Release --project tests/Pagelet.Perf.Tests -- --filter '*'
 
 # Sample PDFs for the comparison and for checking saved files in other readers

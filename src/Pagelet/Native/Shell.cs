@@ -1,6 +1,7 @@
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Memory;
+using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Native;
@@ -20,6 +21,9 @@ internal static unsafe class Shell
             PInvoke.ShellExecute(HWND.Null, verb, target, null, null, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
         }
     }
+
+    // Explorer otherwise shows the old "Open with" list until the next sign-in.
+    public static void AnnounceFileTypes() => PInvoke.SHChangeNotify(SHCNE_ID.SHCNE_ASSOCCHANGED, SHCNF_FLAGS.SHCNF_IDLIST, null, null);
 
     // False if another program keeps the clipboard to itself or memory runs out.
     public static bool CopyText(HWND owner, string text)

@@ -29,6 +29,20 @@ public sealed class InputTests
     [TestCase(1000)]
     [TestCase(700)]
     [TestCase(420)]
+    public void OptionsPanel_AnyWindow_KeepsItsButtonsApartAndInside(int width)
+    {
+        var panel = OptionsPanel.Bounds(new Rectangle(0, 36, width, 40), 1);
+        var items = OptionsPanel.Items(panel, 1);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(items.Select(i => panel.Contains(i.Bounds)), Is.All.True);
+            Assert.That(items.SelectMany((a, i) => items.Skip(i + 1).Select(b => a.Bounds.IntersectsWith(b.Bounds))), Is.All.False);
+        }
+    }
+
+    [TestCase(1000)]
+    [TestCase(420)]
     public void TopBar_Searching_NeverOverlapsAndStaysInTheWindow(int width)
     {
         var items = TopBar.Items(new Rectangle(0, 36, width, 40), 1, searching: true);

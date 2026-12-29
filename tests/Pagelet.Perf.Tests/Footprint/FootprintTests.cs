@@ -14,6 +14,7 @@ public sealed partial class FootprintTests
     private const long MinPictureBytes = 20 * 1024 * 1024;
     private const long MaxExeBytes = 10 * 1024 * 1024;
     private static readonly TimeSpan MaxIdleCpu = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan MaxLaunch = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan MaxFrame = TimeSpan.FromMilliseconds(16);
     private static readonly TimeSpan IdleWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
@@ -24,6 +25,8 @@ public sealed partial class FootprintTests
     private const uint WmLeftDown = 0x0201;
     private const uint WmLeftUp = 0x0202;
     private const int Minimize = 6;
+    private const uint ClientOnlyFullContent = 3;
+    private const uint Magenta = 0xFF00FF; // the band at the top of the benchmark PDF
     private const nint VkPageDown = 0x22;
     private const nint VkHome = 0x24;
     private const nint MkControl = 0x8;
@@ -77,6 +80,40 @@ public sealed partial class FootprintTests
 
     [Test]
     public void PublishedExe_Size_StaysWithinBudget() => Assert.That(new FileInfo(_exe).Length, Is.LessThanOrEqualTo(MaxExeBytes));
+
+    [Test]
+    public async Task Launch_UntilTheFirstPageIsVisible_StaysWithinBudget()
+    {
+        const int Launches = 5;
+        using var home = new TempFolder();
+        var pdf = home.Write("text.pdf", TestPdf.ForBenchmark(100));
+        var times = new List<double>();
+        for (var i = 0; i <= Launches; i++)
+        {
+            var clock = Stopwatch.StartNew();
+            using var app = Start(pdf, home);
+            try
+            {
+                while (!ShowsFirstPage(app))
+                {
+                    Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
+                    await Task.Delay(1);
+                }
+
+                times.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            finally
+            {
+                app.Kill();
+                await app.WaitForExitAsync();
+            }
+        }
+
+        var counted = times.Skip(1).Order().ToArray();
+        await TestContext.Out.WriteLineAsync($"first page: median {counted[Launches / 2]:F0} ms, worst {counted[^1]:F0} ms");
+
+        Assert.That(counted[Launches / 2], Is.LessThan(MaxLaunch.TotalMilliseconds));
+    }
 
     [Test, Order(1)]
     public async Task Scroll_EveryFrame_StaysWithinBudget() => await AssertFramesAsync("scroll", Wheel(-1, 200), Wheel(1, 200));
@@ -174,6 +211,33 @@ public sealed partial class FootprintTests
         Assert.That(best, Is.LessThan(MaxFrame.TotalMilliseconds));
     }
 
+    private static bool ShowsFirstPage(Process app)
+    {
+        app.Refresh();
+        var window = app.MainWindowHandle;
+        if (window == 0 || !GetClientRect(window, out var client))
+        {
+            return false;
+        }
+
+        var screen = GetDC(0);
+        var memory = CreateCompatibleDC(screen);
+        var bitmap = CreateCompatibleBitmap(screen, client.Right, client.Bottom);
+        var previous = SelectObject(memory, bitmap);
+        try
+        {
+            return PrintWindow(window, memory, ClientOnlyFullContent)
+                && Enumerable.Range(0, client.Bottom / 4).Count(y => GetPixel(memory, client.Right / 2, y * 4) == Magenta) >= 5;
+        }
+        finally
+        {
+            _ = SelectObject(memory, previous);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            _ = ReleaseDC(0, screen);
+        }
+    }
+
     private double FrameTime(nint wheel)
     {
         var start = Stopwatch.GetTimestamp();
@@ -206,4 +270,41 @@ public sealed partial class FootprintTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool RedrawWindow(nint window, nint area, nint region, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out ClientSize size);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(nint window, nint dc, uint flags);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateCompatibleBitmap(nint dc, int width, int height);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint SelectObject(nint dc, nint item);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial uint GetPixel(nint dc, int x, int y);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteObject(nint item);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(nint dc);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct ClientSize(int Left, int Top, int Right, int Bottom);
 }

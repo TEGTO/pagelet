@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M6: 65 ms with 100 pages, 90 ms with 3,000) |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M7: 45 ms with 100 pages, median of 5, in the footprint tests) |
 | G2 | Private memory, 100-page text PDF open | < 40 MB (M6: 21 MB) |
 | G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M6: 69 MB in total; a minimized scan falls from 72 to 18 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
 | G5 | Scroll and zoom | 95% of frames < 16 ms (M6: 4 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M6: 7.1 MB) |
+| G6 | Installed size | < 10 MB (M7: 7.2 MB for Pagelet and its licence texts; Velopack adds a 3.9 MB updater beside it, about 11 MB together) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -127,7 +127,9 @@ Option **"Write changes into the PDF"**, on by default.
 |---|---|
 | Theme (Windows / dark / light) | Windows |
 | Write changes into the PDF | on |
-| Default zoom for new documents | Fit width |
+| Default zoom for new documents (fit width / fit page / 100%) | Fit width |
+
+Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
 
 - FR-OP1: Settings live in `%APPDATA%\pagelet\settings.json`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
 - FR-OP2: Options shows the app version and links to the licence and source code.
@@ -162,7 +164,8 @@ Option **"Write changes into the PDF"**, on by default.
 | F6 / F9 / F11 | Annotation tools / sidebar / full screen |
 | Del | Delete the selected annotation |
 | Ctrl+Enter | Finish typing a note or text box |
-| Esc | Drop the tool, selection or search |
+| Ctrl+comma | Options |
+| Esc | Drop the tool, selection or search; close the options |
 
 With text selected, H, U, S and N apply to it at once.
 
@@ -233,6 +236,23 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | | SumatraPDF | 4,668 ms | 106.5 MB |
 | | Okular | 4,390 ms | 46.9 MB |
 
+After M7, medians of 3 runs, same machine and method. Okular was 26.07.70 this time:
+
+| PDF | Reader | First page | Private memory |
+|---|---|---|---|
+| 100 pages | Pagelet | 62 ms | 19.7 MB |
+| | SumatraPDF | 225 ms | 41.9 MB |
+| | Okular | 615 ms | 92.9 MB |
+| 3,000 pages | Pagelet | 76 ms | 24.3 MB |
+| | SumatraPDF | 294 ms | 43.1 MB |
+| | Okular | 595 ms | 100.6 MB |
+| Drawing | Pagelet | 874 ms | 27.4 MB |
+| | SumatraPDF | 1,220 ms | 49.5 MB |
+| | Okular | 1,787 ms | 90.2 MB |
+| Scan | Pagelet | 424 ms | 72.3 MB |
+| | SumatraPDF | 2,234 ms | 109.5 MB |
+| | Okular | 1,537 ms | 90.1 MB |
+
 ## 10. Packaging
 
 - Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes.
@@ -251,7 +271,7 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | M4 ✅ | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
 | M5 ✅ | Annotations, notes panel, undo/redo, saving with Ctrl+S and asking on close | §4.7, FR-B4, FR-V1, FR-V4 |
 | M6 ✅ | Bookmarks, saving a copy, app-data storage, signed and damaged files | §4.6, §4.8, FR-B2, G7 |
-| M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
+| M7 ✅ | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
 
 If a risk check in M1 fails, work stops until a different approach is agreed.
 

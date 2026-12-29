@@ -18,6 +18,13 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // First: the installer waits until this copy has ended.
+        if (InstallerHooks.IsHook(args))
+        {
+            InstallerHooks.Handle(args, new OpenWithEntry(), Environment.ProcessPath!);
+            return 0;
+        }
+
 #if DEBUG
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Information, DateTime.Now);
 #else

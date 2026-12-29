@@ -178,6 +178,23 @@ internal sealed class DocumentWorker : IDisposable
     // Answers with SaveEnded, or with SaveNeedsConsent. The document stays open, now with the saved file under it.
     public void Save(bool hasConsent) => Enqueue(document => SaveAndReopen(document, hasConsent));
 
+    // For when the store's IsPreferred changed. Answers like a save if changes are now kept outside the PDF, or with
+    // KeptChangesFound if they may now go into it.
+    public void MoveChanges() => Enqueue(document =>
+    {
+        if (!KeepsOutside(document))
+        {
+            if (File.Exists(_keptIn))
+            {
+                Finish(new KeptChangesFound());
+            }
+        }
+        else if (_keptIn != null || document.ReadChanges().Length > 0)
+        {
+            Finish(new SaveEnded(Keep(document), IsKept: true));
+        }
+    });
+
     // Answers with Noticed. The document stays as it is.
     public void SaveCopy(string path) => Enqueue(document =>
         Finish(new Noticed(document.CanAnnotate ? Try(() => PdfSaver.SaveCopy(document, path, _password)) ?? $"Saved a copy as {Path.GetFileName(path)}." : Forbidden)));

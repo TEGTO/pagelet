@@ -1,15 +1,48 @@
 #!/usr/bin/env bash
-# Tests, publishes the Native AOT exe to artifacts/publish and checks its footprint budgets. Packing comes with the installer (M7).
+# Tests, publishes the Native AOT exe, checks its budgets and packs the installer.
+#
+# Usage: ./publish.sh --version 1.0.0 [--skip-tests]
+#
+# Output: artifacts/releases/Pagelet-win-Setup.exe (and what Velopack puts beside it).
+# There is no updater in the app: a newer Setup.exe replaces an installed version.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+
+VERSION=""
+SKIP_TESTS="false"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version) VERSION="${2:-}"; shift 2 ;;
+    --skip-tests) SKIP_TESTS="true"; shift ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "--version X.Y.Z is required" >&2; exit 2; }
+
+PUBLISH="artifacts/publish"
+RELEASES="artifacts/releases"
 
 # The AOT linker step finds MSVC through vswhere, which only Visual Studio's own prompt has on PATH.
 export PATH="$PATH:$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer"
 
-dotnet build Pagelet.slnx -nologo -v q
-dotnet test tests/Pagelet.Tests --no-build -nologo -v q
-dotnet test tests/Pagelet.Integration.Tests --no-build -nologo -v q
+if [[ "$SKIP_TESTS" != "true" ]]; then
+  dotnet build Pagelet.slnx -nologo -v q
+  dotnet test tests/Pagelet.Tests --no-build -nologo -v q
+  dotnet test tests/Pagelet.Integration.Tests --no-build -nologo -v q
+fi
 
-rm -rf artifacts/publish # a failed publish must not leave an old exe to be measured
-dotnet publish src/Pagelet -c Release -r win-x64 -o artifacts/publish -nologo -v q
-dotnet test tests/Pagelet.Perf.Tests -c Release -nologo --filter TestCategory=Footprint --logger "console;verbosity=normal"
+rm -rf "$PUBLISH" "$RELEASES" # a failed run must not leave an old exe to be measured or released
+dotnet publish src/Pagelet -c Release -r win-x64 -p:Version="$VERSION" -o "$PUBLISH" -nologo -v q
+rm -f "$PUBLISH"/*.pdb
+tools/collect-licences.sh "$PUBLISH" "$VERSION"
+
+if [[ "$SKIP_TESTS" != "true" ]]; then
+  dotnet test tests/Pagelet.Perf.Tests -c Release -nologo --filter TestCategory=Footprint --logger "console;verbosity=normal"
+fi
+
+dotnet tool restore >/dev/null
+# packId is what Velopack recognises an installed copy by: another one would install beside it instead of replacing it.
+dotnet vpk pack --packId Pagelet --packTitle Pagelet --packVersion "$VERSION" --packDir "$PUBLISH" \
+  --mainExe Pagelet.exe --channel win --icon assets/icon.ico --shortcuts StartMenuRoot -o "$RELEASES"
+
+echo "Done: $RELEASES/Pagelet-win-Setup.exe ($VERSION)"

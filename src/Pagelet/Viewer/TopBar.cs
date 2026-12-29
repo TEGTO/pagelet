@@ -5,7 +5,7 @@ using Windows.Win32.Graphics.Gdi;
 namespace Pagelet.Viewer;
 
 // Search is null while the search box is closed.
-internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, bool Annotate, bool Sidebar, SearchState? Search, ViewCommand? Hovered);
+internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, bool Annotate, bool Sidebar, bool Options, SearchState? Search, ViewCommand? Hovered);
 
 internal sealed record SearchState(string Summary, bool MatchCase);
 
@@ -40,6 +40,8 @@ internal static class TopBar
         (ViewCommand.DarkPages, Button, Gap, "Dark pages (D)"),
     ];
 
+    private static readonly (ViewCommand Command, int Width, int Before, string Tip) OptionsButton = (ViewCommand.Options, Button, Gap, "Options (Ctrl+comma)");
+
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Searching =
     [
         (ViewCommand.Find, SearchField, Group, "Search (Ctrl+F)"),
@@ -47,6 +49,7 @@ internal static class TopBar
         (ViewCommand.FindPrevious, Button, Gap, "Previous match (Shift+F3)"),
         (ViewCommand.FindNext, Button, Gap, "Next match (F3)"),
         (ViewCommand.CloseFind, Button, Gap, "Close search (Esc)"),
+        OptionsButton,
     ];
 
     public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
@@ -66,7 +69,7 @@ internal static class TopBar
 
         var right = searching
             ? Arrange([.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)], bar.Top, (width / dpiScale) - others - field, dpiScale)
-            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)")], bar.Top, (width / dpiScale) - Group - Button, dpiScale);
+            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)"), OptionsButton], bar.Top, (width / dpiScale) - Group - (2 * Button) - Gap, dpiScale);
         return [.. left.Where(i => i.Bounds.Right <= right[0].Bounds.Left), .. right];
     }
 
@@ -111,6 +114,7 @@ internal static class TopBar
         ViewCommand.FitPage => state.ZoomMode == ZoomMode.FitPage,
         ViewCommand.DarkPages => state.DarkPages,
         ViewCommand.Annotate => state.Annotate,
+        ViewCommand.Options => state.Options,
         ViewCommand.ToggleSidebar => state.Sidebar,
         ViewCommand.MatchCase => state.Search is { MatchCase: true },
         _ => false,

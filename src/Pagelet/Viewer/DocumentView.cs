@@ -169,6 +169,9 @@ internal sealed class DocumentView : IDisposable
         }
     }
 
+    // After the reader chose the other place for changes.
+    public void MoveChanges() => _worker.MoveChanges();
+
     public void SaveCopy(string path) => _worker.SaveCopy(path);
 
     // Marks what is selected, or else the top of the page on screen.

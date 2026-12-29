@@ -105,7 +105,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
     // Every button in the window.
     public IReadOnlyList<BarItem> BarItems =>
     [
-        .. SelectionItems, // on top of the others
+        .. OptionsItems, // on top of the others
+        .. SelectionItems,
         .. _isFullScreen ? [] : TitleBar.Buttons(ClientSize.Width, _dpiScale, _tabs.Count, IsMaximized),
         .. ShowsBar ? TopBar.Items(Bar, _dpiScale, IsSearching) : [],
         .. ShowsAnnotateBar ? AnnotateBar.Items(AnnotateRow, _dpiScale, StyledKind != null, _tool?.Kind.HasWidth() == true) : [],
@@ -140,8 +141,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private int TabsHeight => _isFullScreen ? 0 : TitleBar.Height(_dpiScale);
 
-    // In full screen only while something is typed into it.
-    private bool ShowsBar => !_isFullScreen || IsSearching || _edit is { IsVisible: true };
+    // In full screen only while something is typed into it or the options are open.
+    private bool ShowsBar => !_isFullScreen || IsSearching || _showsOptions || _edit is { IsVisible: true };
 
     private Rectangle Bar => new(0, TabsHeight, ClientSize.Width, ShowsBar ? TopBar.Height(_dpiScale) : 0);
 
@@ -217,6 +218,21 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void Run(ViewCommand command)
     {
         EndEditing(accept: true);
+        if (OptionsPanel.Has(command))
+        {
+            RunOption(command);
+            return;
+        }
+
+        if (_showsOptions)
+        {
+            ShowOptions(false);
+            if (command is ViewCommand.Options or ViewCommand.Cancel)
+            {
+                return;
+            }
+        }
+
         if (_view is { } shown)
         {
             shown.DropNotice();
@@ -235,6 +251,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
                     Open(path);
                 }
 
+                return;
+            case ViewCommand.Options:
+                ShowOptions(true);
                 return;
             case ViewCommand.DarkPages:
                 Change(_settings with { DarkPages = !_settings.DarkPages });
@@ -507,7 +526,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private bool RunWindowKey(int key)
     {
         var command = KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift));
-        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save or ViewCommand.SaveCopy))
+        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save or ViewCommand.SaveCopy or ViewCommand.Options))
         {
             return false;
         }
@@ -617,6 +636,16 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         _selectionBar = null;
+        if (OptionsBounds is { } options)
+        {
+            if (!options.Contains(at))
+            {
+                ShowOptions(false);
+            }
+
+            return;
+        }
+
         _view?.DropNotice();
 
         if (TabAt(at) is { } tab)
@@ -830,6 +859,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private Hover HoverAt(Point at)
     {
+        if (OptionsBounds?.Contains(at) == true)
+        {
+            return new Hover(CommandAt(at), null, null, PointerShape.Arrow, null, false, null);
+        }
+
         var tab = TabAt(at);
         var hover = new Hover(tab != null && IsOnClose(at, tab.Value) ? ViewCommand.CloseTab : CommandAt(at), tab, null, PointerShape.Arrow, null, SelectionBarBounds?.Contains(at) == true, null);
         if (_drag == Drag.SidebarEdge || (_drag == Drag.None && !hover.OnSelectionBar && _pointer is not { IsDragging: true } && Sidebar?.IsOnEdge(at) == true))
@@ -880,7 +914,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    private ViewCommand? CommandAt(Point at) => BarItems.Where(i => i.Bounds.Contains(at)).Select(i => (ViewCommand?)i.Command).FirstOrDefault();
+    private ViewCommand? CommandAt(Point at) => (OptionsBounds?.Contains(at) == true ? OptionsItems : BarItems).Where(i => i.Bounds.Contains(at)).Select(i => (ViewCommand?)i.Command).FirstOrDefault();
 
     private int? TabAt(Point at)
     {
@@ -906,7 +940,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     }
 
     private void UpdateToolTips() =>
-        _tips?.Update([.. TabItems.Zip(_tabs, (item, view) => (item.Bounds, view.Path)), .. BarItems.Select(i => (i.Bounds, i.Tip))]);
+        _tips?.Update([.. TabItems.Zip(_tabs, (item, view) => (item.Bounds, view.Path)), .. BarItems.Where(i => OptionsBounds?.IntersectsWith(i.Bounds) != true).Select(i => (i.Bounds, i.Tip))]);
 
     private void Drop(HDROP files)
     {
@@ -1052,7 +1086,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         var search = IsSearching ? new SearchState(_view?.Text.Results?.Summary ?? string.Empty, _matchCase) : null;
         if (ShowsBar)
         {
-            var state = new TopBarState(_view?.PageText ?? string.Empty, zoom, viewport?.Zoom.Mode ?? ZoomMode.Custom, _settings.DarkPages, ShowsAnnotateBar, HasSidebar, search, _hover.Command);
+            var state = new TopBarState(_view?.PageText ?? string.Empty, zoom, viewport?.Zoom.Mode ?? ZoomMode.Custom, _settings.DarkPages, ShowsAnnotateBar, HasSidebar, _showsOptions, search, _hover.Command);
             TopBar.Draw(frame, Bar, _dpiScale, _palette, state, _text);
         }
 
@@ -1065,6 +1099,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
         {
             var titles = _tabs.ConvertAll(t => (t.Annotations.CanSave ? "\u25CF " : string.Empty) + Path.GetFileName(t.Path));
             TitleBar.Draw(frame, _dpiScale, _palette, new TitleBarState(titles, ActiveTab, IsMaximized, _hover.Command, _hover.Tab), _text);
+        }
+
+        if (OptionsBounds is { } options)
+        {
+            OptionsPanel.Draw(frame, options, _dpiScale, _palette, _settings, _hover.Command, _text);
         }
 
         PInvoke.GdiFlush();

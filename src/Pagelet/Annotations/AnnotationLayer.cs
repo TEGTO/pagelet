@@ -97,10 +97,10 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
 
     public void ApplySave(bool isKept)
     {
-        _isKept = isKept;
+        (_isKept, HasKeptChanges) = (isKept, false);
         if (!isKept)
         {
-            (_canUndo, CanRedo, HasKeptChanges) = (false, false, false); // the document was opened anew
+            (_canUndo, CanRedo) = (false, false); // the document was opened anew
         }
     }
 

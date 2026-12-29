@@ -9,6 +9,13 @@ internal enum Theme
     Light,
 }
 
+internal enum DefaultZoom
+{
+    FitWidth,
+    FitPage,
+    ActualSize,
+}
+
 internal enum SidebarPanel
 {
     Contents,
@@ -20,6 +27,9 @@ internal enum SidebarPanel
 internal sealed record AppSettings
 {
     public Theme Theme { get; init; } = Theme.Windows;
+
+    // For a PDF that was not open before.
+    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitWidth;
 
     public bool DarkPages { get; init; }
 
