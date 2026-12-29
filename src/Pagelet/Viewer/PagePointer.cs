@@ -74,7 +74,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         {
             return _drag switch
             {
-                Drag.MovePage => _moved ? PointerShape.ClosedHand : PointerShape.Arrow,
+                Drag.MovePage => PointerShape.ClosedHand,
                 Drag.Draw => PointerShape.Cross,
                 Drag.MoveAnnotation => PointerShape.Move,
                 _ => PointerShape.Text,
@@ -154,7 +154,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         _moved |= !IsNear(at);
         if (_drag == Drag.MovePage)
         {
-            viewport.ScrollTo(_startX - (at.X - _start.X), _startY - (at.Y - _start.Y));
+            viewport.DragTo(_startX - (at.X - _start.X), _startY - (at.Y - _start.Y));
         }
         else if (_drag == Drag.SelectText && _moved)
         {
@@ -172,7 +172,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
 
     public void ScrollAtEdge()
     {
-        viewport.ScrollBy(BeyondEdge.Width * EdgeSpeed, BeyondEdge.Height * EdgeSpeed);
+        viewport.DragTo(viewport.X + (BeyondEdge.Width * EdgeSpeed), viewport.Y + (BeyondEdge.Height * EdgeSpeed));
         text.ExtendSelection(_at);
     }
 

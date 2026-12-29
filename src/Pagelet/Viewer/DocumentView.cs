@@ -476,7 +476,7 @@ internal sealed class DocumentView : IDisposable
         }
     }
 
-    // Half a screen further down, then up, so ordinary scrolling never meets a blank page.
+    // Half a screen further down (or the whole next page), then up, so ordinary scrolling never meets a blank page.
     private List<TileRequest> Nearby(Size view, bool darkPages, List<TileRequest> missing)
     {
         var nearby = new List<TileRequest>();
@@ -486,11 +486,11 @@ internal sealed class DocumentView : IDisposable
         }
 
         var room = _cache.Limit - _cache.BytesInUse - missing.Sum(t => t.Bytes);
-        var ahead = view.Height / 2;
+        var ahead = Viewport.IsContinuous ? view.Height / 2 : view.Height;
         foreach (var strip in (ReadOnlySpan<Rectangle>)[new(0, view.Height, view.Width, ahead), new(0, -ahead, view.Width, ahead)])
         {
             var top = Viewport.Y + strip.Top;
-            var last = Viewport.Layout.PageAt(top + ahead);
+            var last = Viewport.Layout.LastPageAt(top + ahead - 1);
             for (var page = Viewport.Layout.PageAt(top); page <= last && !_broken.Contains(page); page++)
             {
                 var bounds = Viewport.Bounds(page);

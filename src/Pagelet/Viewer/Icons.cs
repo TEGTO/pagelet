@@ -60,6 +60,7 @@ internal static class Icons
         [new(1.5f, 11), new(3.7f, 11)], Arc(5.7f, 11, 2, 0, 360), [new(7.7f, 11), new(14.5f, 11)],
     ];
 
+    private static readonly PointF[][] TwoPages = [Box(1.5f, 2.5f, 6, 11), Box(8.5f, 2.5f, 6, 11)];
     private static readonly PointF[][] Ribbon = [[new(4, 2), new(12, 2), new(12, 14), new(8, 10.5f), new(4, 14), new(4, 2)]];
     private static readonly PointF[][] Pencil = [[new(2.5f, 13.5f), new(3.3f, 10.2f), new(11, 2.5f), new(13.5f, 5), new(5.8f, 12.7f), new(2.5f, 13.5f)], [new(9.3f, 4.2f), new(11.8f, 6.7f)]];
     private static readonly PointF[][] Marker = [[new(5, 7.5f), new(10, 1.5f), new(13, 4), new(8, 10), new(5, 10), new(5, 7.5f)], [new(5, 10), new(3.5f, 11.3f)], [new(2, 14), new(14, 14)]];
@@ -93,6 +94,7 @@ internal static class Icons
         [ViewCommand.ZoomIn] = Plus,
         [ViewCommand.FitWidth] = FitWidth,
         [ViewCommand.FitPage] = FitPage,
+        [ViewCommand.ViewMode] = TwoPages,
         [ViewCommand.RotateLeft] = RotateLeft,
         [ViewCommand.RotateRight] = RotateRight,
         [ViewCommand.DarkPages] = Moon,

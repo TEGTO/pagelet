@@ -280,7 +280,7 @@ static void fill(fz_context *ctx, pdf_annot *annot, const pgl_annotation *values
         pdf_set_annot_contents(ctx, annot, text);
 }
 
-pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text)
+pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text, const char *author)
 {
     fz_context *ctx = document->ctx;
     pdf_page *loaded = NULL;
@@ -296,6 +296,8 @@ pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annota
         loaded = pdf_load_page(ctx, document->pdf, page);
         annot = pdf_create_annot(ctx, loaded, type_of(ctx, values->kind));
         fill(ctx, annot, values, points, text);
+        if (*author)
+            pdf_set_annot_author(ctx, annot, author);
         pdf_update_annot(ctx, annot);
     }
     fz_always(ctx)

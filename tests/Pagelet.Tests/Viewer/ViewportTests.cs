@@ -59,6 +59,32 @@ public sealed class ViewportTests
     }
 
     [Test]
+    public void OneAtATime_PlaceNearTheEndOfAPage_StaysOnThatPage()
+    {
+        _viewport.Arrange(new Arrangement(1, false, IsContinuous: false));
+
+        _viewport.GoTo(3, new PointF(0, 790));
+
+        Assert.That(_viewport.VisiblePages, Is.EqualTo((3, 3)));
+    }
+
+    [Test]
+    public void OneAtATime_ManySmallSteps_TurnOnlyAfterSomeWay()
+    {
+        _viewport.Arrange(new Arrangement(1, false, IsContinuous: false));
+        _viewport.ScrollBy(0, 1e6);
+        var pages = new List<int>();
+
+        for (var i = 0; i < 6; i++)
+        {
+            _viewport.ScrollBy(0, 10);
+            pages.Add(_viewport.CurrentPage);
+        }
+
+        Assert.That(pages, Is.EqualTo([0, 0, 1, 1, 1, 1]));
+    }
+
+    [Test]
     public void ScrollTo_WhileGliding_EndsTheGlide()
     {
         _viewport.GlideBy(0, 100, TimeSpan.Zero);

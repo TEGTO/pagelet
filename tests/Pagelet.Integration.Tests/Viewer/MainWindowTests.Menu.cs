@@ -11,6 +11,8 @@ namespace Pagelet.Integration.Tests.Viewer;
 public sealed partial class MainWindowTests
 {
     private const uint WmContextMenu = 0x007B;
+    private const uint WmMiddleUp = 0x0208;
+    private const uint InvalidateAndUpdateNow = 0x0101;
 
     private string[] _menu = [];
     private string? _choice;
@@ -23,13 +25,11 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
 
-        Choose("Fit page", OnPage(0, 400, 300));
+        Choose("Add bookmark", OnPage(0, 400, 300));
+        PumpUntil(() => _window.View!.Bookmarks.Count == 1);
+        Choose("None", OnPage(0, 400, 300));
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(Viewport.Zoom.Mode, Is.EqualTo(ZoomMode.FitPage));
-            Assert.That(_menu, Has.No.Member("Copy").And.No.Member("Delete").And.No.Member("Copy link address"));
-        }
+        Assert.That(_menu, Is.EqualTo(["Remove bookmark", "Save a copy", "Full screen"]));
     }
 
     [Test]
@@ -39,7 +39,7 @@ public sealed partial class MainWindowTests
 
         SendMessageW(_window.Handle, WmContextMenu, _window.Handle, -1);
 
-        Assert.That(_menu, Has.Member("Select all"));
+        Assert.That(_menu, Has.Member("Add bookmark"));
     }
 
     [Test]
@@ -53,7 +53,7 @@ public sealed partial class MainWindowTests
         Choose("Highlight", OnPage(0, 110, 188));
         PumpUntil(() => Notes.HasChanges);
 
-        Assert.That(_menu, Has.Member("Underline"));
+        Assert.That(_menu, Is.EqualTo(["Copy", "Highlight", "Underline", "Strike out"]));
     }
 
     [Test]
@@ -65,6 +65,129 @@ public sealed partial class MainWindowTests
         Choose("Delete", OnPage(0, 300, 330));
 
         Assert.That(() => PumpUntil(() => Notes.On(0).Length == 0), Throws.Nothing);
+    }
+
+    [Test]
+    public void Menu_OnALink_OffersOnlyTheLink()
+    {
+        OpenArticle();
+
+        Choose("None", OnPage(0, 90, 62));
+
+        Assert.That(_menu, Is.EqualTo(["Go to linked page"]));
+    }
+
+    [Test]
+    public void ViewMode_Facing_ShowsPagesInPairsAndIsSaved()
+    {
+        Open(TestPdf.WithPages(5));
+
+        ChooseMode("Facing pages");
+        Click(ViewCommand.NextPage);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_saved!.ViewMode, Is.EqualTo(ViewMode.FacingPages));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(2));
+            Assert.That(Viewport.Bounds(3).Left, Is.GreaterThan(Viewport.Bounds(2).Right));
+            Assert.That(Viewport.ToPage(Viewport.Bounds(3).Location + new Size(5, 5)).Page, Is.EqualTo(3));
+        }
+    }
+
+    [Test]
+    public void ViewMode_NotContinuous_WheelTurnsToTheNextPage()
+    {
+        Open(TestPdf.WithPages(3));
+        Click(ViewCommand.FitPage);
+        ChooseMode("Continuous");
+        var shown = new List<(int, int)>();
+
+        for (var i = 0; i < 3; i++)
+        {
+            shown.Add(Viewport.VisiblePages);
+            SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        }
+
+        PumpUntil(() => _window.View!.IsSettled);
+        SendMessageW(_window.Handle, WmMouseWheel, 120 << 16, 0);
+        shown.Add(Viewport.VisiblePages);
+
+        Assert.That(shown, Is.EqualTo([(0, 0), (1, 1), (2, 2), (1, 1)]));
+    }
+
+    [Test]
+    public void AnnotationTools_Opened_KeepTheZoomAtFitPage()
+    {
+        Open(TestPdf.WithPages(3));
+        Click(ViewCommand.FitPage);
+        var (factor, height) = (Viewport.CurrentFactor, Viewport.Size.Height);
+
+        Click(ViewCommand.Annotate);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Viewport.CurrentFactor, Is.EqualTo(factor));
+            Assert.That(Viewport.Size.Height, Is.LessThan(height));
+        }
+    }
+
+    [Test]
+    public void MiddleButton_Click_ScrollsFasterFurtherAwayUntilTheNextClick()
+    {
+        Open(TestPdf.WithPages(200));
+        var from = OnPage(0, 300, 100);
+
+        MiddleClick(from);
+        var near = MovedIn200Milliseconds(40);
+        var far = MovedIn200Milliseconds(300);
+        SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(from));
+        var after = MovedIn200Milliseconds(300);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(near, Is.Positive);
+            Assert.That(far, Is.GreaterThan(near * 3));
+            Assert.That(after, Is.Zero);
+        }
+
+        double MovedIn200Milliseconds(int distance)
+        {
+            var (start, clock) = (Viewport.Y, System.Diagnostics.Stopwatch.StartNew());
+            while (clock.ElapsedMilliseconds < 200)
+            {
+                SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, distance)));
+                RedrawWindow(_window.Handle, 0, 0, InvalidateAndUpdateNow);
+            }
+
+            return Viewport.Y - start;
+        }
+    }
+
+    [Test]
+    public void MiddleButton_HeldAndReleasedElsewhere_Stops()
+    {
+        Open(TestPdf.WithPages(50));
+        var from = OnPage(0, 300, 100);
+
+        SendMessageW(_window.Handle, WmMiddleDown, 0, At(from));
+        SendMessageW(_window.Handle, WmMouseMove, 0, At(from + new Size(0, 200)));
+        var during = _window.Shape;
+        SendMessageW(_window.Handle, WmMiddleUp, 0, At(from + new Size(0, 200)));
+
+        Assert.That((during, ShapeAt(from) == PointerShape.Move), Is.EqualTo((PointerShape.Move, false)));
+    }
+
+    private void MiddleClick(Point at)
+    {
+        SendMessageW(_window.Handle, WmMiddleDown, 0, At(at));
+        SendMessageW(_window.Handle, WmMiddleUp, 0, At(at));
+    }
+
+    private void ChooseMode(string mode)
+    {
+        _choice = mode;
+        Click(ViewCommand.ViewMode);
     }
 
     [Test]

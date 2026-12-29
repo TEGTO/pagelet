@@ -10,7 +10,7 @@ A small, fast PDF reader for Windows with annotations and bookmarks. One native 
 
 | Feature | What it does |
 |---|---|
-| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, full screen, dark mode, smooth scrolling. PDFs reopen where you left them |
+| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, one or more pages side by side, full screen, dark mode, smooth scrolling. PDFs reopen where you left them |
 | Annotate | Highlight, underline, strikeout, note, pen, text box, rectangle and arrow, with undo and redo |
 | Bookmarks | Ctrl+B marks the place; they are listed in the sidebar |
 | Works elsewhere | Annotations and bookmarks are saved the standard PDF way, so other readers show them |

@@ -14,7 +14,6 @@ internal static class OptionsPanel
     private const int LabelWidth = 108;
     private const int RowHeight = 28;
     private const int RowGap = 10;
-    private const int HintHeight = 22;
     private const int LinkWidth = 84;
     private const int Margin = 8;
 
@@ -22,7 +21,7 @@ internal static class OptionsPanel
     [
         ("Theme", [(ViewCommand.WindowsTheme, "Windows"), (ViewCommand.DarkTheme, "Dark"), (ViewCommand.LightTheme, "Light")]),
         ("Open PDFs at", [(ViewCommand.OpenAtFitPage, "Fit page"), (ViewCommand.OpenAtFitWidth, "Fit width"), (ViewCommand.OpenAtActualSize, "100%")]),
-        ("Scrolling", [(ViewCommand.ScrollSmoothly, "Smooth"), (ViewCommand.ScrollAtOnce, "In steps")]),
+        ("Smooth scrolling", [(ViewCommand.ScrollSmoothly, "On"), (ViewCommand.ScrollAtOnce, "Off")]),
         ("Keep changes", [(ViewCommand.KeepInPdf, "In the PDF"), (ViewCommand.KeepOutsidePdf, "Outside the PDF")]),
     ];
 
@@ -32,7 +31,7 @@ internal static class OptionsPanel
 
     public static Rectangle Bounds(Rectangle bar, float dpiScale)
     {
-        var height = (2 * Padding) + (Rows.Length * (RowHeight + RowGap)) + HintHeight + RowGap + RowHeight;
+        var height = (2 * Padding) + (Rows.Length * (RowHeight + RowGap)) + RowHeight;
         return new Rectangle(Math.Max(0, bar.Right - (int)((Width + Margin) * dpiScale)), bar.Bottom, (int)(Width * dpiScale), (int)(height * dpiScale));
     }
 
@@ -46,10 +45,10 @@ internal static class OptionsPanel
             items.AddRange(choices.Select((c, i) => new BarItem(c.Command, Place(Padding + LabelWidth + (i * width), row, width), c.Text)));
         }
 
-        items.AddRange(Links.Select((l, i) => new BarItem(l.Command, Place(Width - Padding - ((Links.Length - i) * LinkWidth), Rows.Length, LinkWidth, HintHeight + RowGap), l.Text)));
+        items.AddRange(Links.Select((l, i) => new BarItem(l.Command, Place(Width - Padding - ((Links.Length - i) * LinkWidth), Rows.Length, LinkWidth), l.Text)));
         return items;
 
-        Rectangle Place(float x, int row, float width, int below = 0) => OptionsPanel.Place(panel, dpiScale, x, row, width, below);
+        Rectangle Place(float x, int row, float width) => OptionsPanel.Place(panel, dpiScale, x, row, width);
     }
 
     public static void Draw(DibSurface frame, Rectangle panel, float dpiScale, Palette palette, AppSettings settings, ViewCommand? hovered, TextPainter text)
@@ -65,12 +64,7 @@ internal static class OptionsPanel
             text.Draw(frame.Dc, Rows[row].Label, Place(panel, dpiScale, Padding, row, LabelWidth), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
         }
 
-        var hint = settings.WriteIntoPdf ? "Annotations and bookmarks become part of the PDF." : "Kept on this computer. The PDF itself never changes.";
-        var wide = Width - (2 * Padding);
-        var line = Place(panel, dpiScale, Padding, Rows.Length, wide) with { Height = (int)(HintHeight * dpiScale) };
-        line.Y -= (int)(RowGap / 2 * dpiScale);
-        text.Draw(frame.Dc, hint, line, palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
-        text.Draw(frame.Dc, $"Pagelet {AppInfo.Version}", Place(panel, dpiScale, Padding, Rows.Length, LabelWidth * 2, HintHeight + RowGap), palette.Muted, DRAW_TEXT_FORMAT.DT_LEFT);
+        text.Draw(frame.Dc, $"Pagelet {AppInfo.Version}", Place(panel, dpiScale, Padding, Rows.Length, LabelWidth * 2), palette.Muted, DRAW_TEXT_FORMAT.DT_LEFT);
 
         foreach (var (command, bounds, label) in Items(panel, dpiScale))
         {
@@ -106,6 +100,6 @@ internal static class OptionsPanel
         _ => false,
     };
 
-    private static Rectangle Place(Rectangle panel, float dpiScale, float x, int row, float width, int below = 0) => Rectangle.Round(new RectangleF(
-        panel.X + (x * dpiScale), panel.Y + ((Padding + (row * (RowHeight + RowGap)) + below) * dpiScale), width * dpiScale, RowHeight * dpiScale));
+    private static Rectangle Place(Rectangle panel, float dpiScale, float x, int row, float width) => Rectangle.Round(new RectangleF(
+        panel.X + (x * dpiScale), panel.Y + ((Padding + (row * (RowHeight + RowGap))) * dpiScale), width * dpiScale, RowHeight * dpiScale));
 }

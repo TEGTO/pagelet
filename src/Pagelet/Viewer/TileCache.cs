@@ -8,7 +8,7 @@ internal sealed class TileCache(long limit) : IDisposable
     private readonly Dictionary<TileKey, Entry> _tiles = [];
     private long _frame;
 
-    public long Limit { get; } = limit;
+    public long Limit { get; set; } = limit;
 
     public long Bytes { get; private set; }
 

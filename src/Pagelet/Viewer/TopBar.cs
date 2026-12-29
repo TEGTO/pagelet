@@ -33,6 +33,7 @@ internal static class TopBar
         (ViewCommand.ZoomIn, Button, Gap, "Zoom in (Ctrl+plus)"),
         (ViewCommand.FitWidth, Button, Group, "Fit width (Ctrl+2)"),
         (ViewCommand.FitPage, Button, Gap, "Fit page (Ctrl+0)"),
+        (ViewCommand.ViewMode, Button, Gap, "View mode"),
         (ViewCommand.RotateLeft, Button, Group, "Rotate left (Ctrl+Shift+minus)"),
         (ViewCommand.RotateRight, Button, Gap, "Rotate right (Ctrl+Shift+plus)"),
     ];

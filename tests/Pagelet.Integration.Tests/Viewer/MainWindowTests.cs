@@ -338,6 +338,19 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Press_BesideText_ShowsTheClosedHandAtOnce()
+    {
+        OpenArticle();
+        var at = OnPage(0, 400, 300);
+
+        SendMessageW(_window.Handle, WmLeftDown, 1, At(at));
+        var pressed = ShapeAt(at);
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(at));
+
+        Assert.That((pressed, ShapeAt(at)), Is.EqualTo((PointerShape.ClosedHand, PointerShape.Arrow)));
+    }
+
+    [Test]
     public void Drag_OnThePage_MovesItWithTheCursor()
     {
         Open(TestPdf.WithPages(5));
@@ -1288,6 +1301,10 @@ public sealed partial class MainWindowTests
         public int X;
         public int Y;
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RedrawWindow(nint window, nint area, nint region, uint flags);
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int GetWindowTextW(nint window, [Out] char[] text, int capacity);

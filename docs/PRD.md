@@ -22,7 +22,7 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 |---|---|---|
 | G1 | Launch → first page visible (second launch) | < 300 ms (M7: 45 ms with 100 pages, median of 5, in the footprint tests) |
 | G2 | Private memory, 100-page text PDF open | < 40 MB (M6: 21 MB) |
-| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M6: 69 MB in total; a minimized scan falls from 72 to 18 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (16 to 48 MB, by window size) and MuPDF's store (32 MB) (37 MB in total in a normal window; a minimized scan falls from 72 to 18 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
 | G5 | Scroll and zoom | 95% of frames < 16 ms (M6: 4 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
 | G6 | Installed size | < 10 MB (M7: 7.2 MB for Pagelet and its licence texts; installed 17.9 MB, because Velopack keeps its updater and a packed copy beside it) |
@@ -60,6 +60,8 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 ### 4.2 Reading
 
 - FR-R1: Continuous vertical scroll, pages centred. Wheel, touchpad, scroll bar, arrows, Space, PageUp/PageDown, Home/End. A wheel notch moves as many lines (16 px each) as Windows is set to, 48 px by default as in SumatraPDF. **Smooth scrolling** (default, can be switched off) spreads wheel and key steps over about 0.1 s, one step per frame of the screen; touchpads already send small steps and are followed at once.
+- FR-R1a: **View mode**, for all documents: single page (default), facing pages, facing pages with the first one alone, or an overview of three in a row; each **continuous** (default) or one row at a time, where scrolling past the end turns to the next row.
+- FR-R1b: **Middle button** on the pages: they scroll on their own, faster the further the mouse is from where it was pressed. A click keeps going until the next click, key or wheel step; holding the button ends it on release.
 - FR-R2: Zoom 10–800%: Ctrl+wheel (keeps the point under the cursor in place), Ctrl+plus/minus, a zoom box, **Fit page** (default) and **Fit width**. Each notch or button press multiplies the zoom by 1.2; 100% is the size on paper.
 - FR-R3: While a page renders, its previous image is shown stretched, then replaced by the sharp one. A page never seen before is a blank sheet, not a frozen window.
 - FR-R4: Page box `12 / 340`: type a number and Enter to jump. PDFs with their own page labels (i, ii, iii) show the label too.
@@ -69,7 +71,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 
 ### 4.3 Pointer and text selection
 
-- FR-P1: As in SumatraPDF, what is under the cursor when a drag starts decides: on text it selects (I-beam cursor), anywhere else it moves the page (an arrow, and a closed hand while dragging). No tool to switch, no key to hold.
+- FR-P1: As in SumatraPDF, what is under the cursor when a drag starts decides: on text it selects (I-beam cursor), anywhere else it moves the page (an arrow, and a closed hand while the button is down). No tool to switch, no key to hold.
 - FR-P2: Scanned pages without text always move the page.
 - FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
 - FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
@@ -101,12 +103,12 @@ F9 shows or hides it; its width and last panel are remembered.
 ### 4.7 Annotations and notes
 
 - FR-A1 tools: **Highlight, Underline, Strikeout** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
-- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use.
+- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use. The row does not change the zoom.
 - FR-A3: Hovering a note shows its text; clicking opens it for editing. Highlights, underlines and strikeouts can carry note text too.
 - FR-A4: Click an annotation to select it: move (except text markup), change colour, delete with Del. A double click edits a text box.
 - FR-A5: Six preset colours plus the Windows colour dialog; stroke width for pen, rectangle and arrow. The last choice is remembered per tool.
 - FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save. If the change is off screen, its page is shown.
-- FR-A7: Saved as standard PDF annotations, so other readers show them. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
+- FR-A7: Saved as standard PDF annotations, so other readers show them, with the full name of the Windows account as author (or its sign-in name), as in Okular. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
 
 ### 4.8 Saving
 
@@ -128,7 +130,8 @@ Option **"Write changes into the PDF"**, on by default.
 | Theme (Windows / dark / light) | Windows |
 | Write changes into the PDF | on |
 | Default zoom for new documents (fit page / fit width / 100%) | Fit page |
-| Scrolling (smooth / in steps) | Smooth |
+| Smooth scrolling (on / off) | On |
+| View mode, continuous | Single page, on |
 
 Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
 
@@ -138,10 +141,10 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 ## 5. UI
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
-- Top bar: sidebar button · zoom · rotate at the left, previous page · page box · next page in the middle, annotate · dark mode · search · options at the right. Annotate opens a row with the tools, colours and widths, undo, redo and save.
+- Top bar: sidebar button · zoom · view mode · rotate at the left, previous page · page box · next page in the middle, annotate · dark mode · search · options at the right. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
-- A right click (or the menu key) on the pages opens a menu for what is there: a link, an annotation, selected text, and the view. It is a Windows menu in the colours of the theme.
+- A right click (or the menu key) on the pages opens a menu for the one thing that is there: an annotation, a link or selected text; elsewhere bookmark, save a copy and full screen. It is a Windows menu in the colours of the theme.
 - Notices are one line under the top bar with a close button, not dialogs. Dialogs are only for questions that could lose data.
 - With no document open: an Open button and "or drop a PDF here".
 
@@ -173,7 +176,7 @@ With text selected, H, U, S and N apply to it at once.
 
 ## 7. Non-functional requirements
 
-- NFR-1 Memory: rendered pages sit in one size-limited cache shared by all tabs. A closed tab returns its memory.
+- NFR-1 Memory: rendered pages sit in one cache shared by all tabs, limited to 3.5 screens (16 to 48 MB). A closed tab returns its memory.
 - NFR-2 Idle: no timers or polling. File changes arrive as Windows notifications.
 - NFR-3 Untrusted files: every PDF is treated as hostile. No scripts, no launching programs, sizes checked before allocating. MuPDF is updated when it has a security release.
 - NFR-4 No admin rights to install or run.

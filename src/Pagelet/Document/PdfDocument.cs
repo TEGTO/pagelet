@@ -248,7 +248,7 @@ internal sealed unsafe class PdfDocument : IDisposable
         var values = new MuPdfAnnotation((int)annotation.Kind, (int)(annotation.Color & 0xFFFFFF), annotation.Width, annotation.Points.Length);
         fixed (PointF* points = annotation.Points)
         {
-            Check(MuPdf.AddAnnotation(_handle, annotation.Page, in values, (float*)points, annotation.Text));
+            Check(MuPdf.AddAnnotation(_handle, annotation.Page, in values, (float*)points, annotation.Text, Account.Name));
         }
     }
 

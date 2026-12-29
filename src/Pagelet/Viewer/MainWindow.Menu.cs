@@ -1,5 +1,6 @@
 using System.Drawing;
 using Pagelet.Native;
+using Pagelet.Settings;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -32,6 +33,13 @@ internal sealed unsafe partial class MainWindow
 
         Redraw();
         var items = MenuItems(view, isFromKeyboard ? null : OnPageArea(at));
+        ShowMenu(at, items);
+        return 0;
+    }
+
+    private void ShowMenu(Point at, IReadOnlyList<MenuItem?> items)
+    {
+        var view = _view;
         PInvoke.ClientToScreen(Handle, ref at);
         if (_actions.PickFromMenu(Handle, at, items, _palette.IsDark) is { } item && _view == view)
         {
@@ -39,62 +47,62 @@ internal sealed unsafe partial class MainWindow
             _selectionBar = null;
             Redraw();
         }
-
-        return 0;
     }
 
+    private void ChooseViewMode()
+    {
+        var button = BarItems.First(i => i.Command == ViewCommand.ViewMode).Bounds;
+        ShowMenu(new Point(button.Left, button.Bottom),
+        [
+            Mode("Single page", ViewMode.SinglePage),
+            Mode("Facing pages", ViewMode.FacingPages),
+            Mode("Facing pages, first one alone", ViewMode.FacingWithCover),
+            Mode("Overview", ViewMode.Overview),
+            null,
+            new("Continuous", string.Empty, () => Use(_settings with { IsContinuous = !_settings.IsContinuous }), _settings.IsContinuous),
+        ]);
+
+        MenuItem Mode(string text, ViewMode mode) => new(text, string.Empty, () => Use(_settings with { ViewMode = mode }), _settings.ViewMode == mode);
+
+        void Use(AppSettings settings)
+        {
+            _tabs.ForEach(t => t.Viewport.Arrange(Arrangement.From(settings)));
+            Change(settings);
+        }
+    }
+
+    // Only what belongs to the thing that was clicked: everything else has a button.
     private List<MenuItem?> MenuItems(DocumentView view, Point? at)
     {
-        var items = new List<MenuItem?>();
         var canAnnotate = view.Annotations.Obstacle == null;
-        if (at is { } point && view.Text.LinkAt(point) is { } link)
-        {
-            if (link.Address is { } address)
-            {
-                items.AddRange([new("Open link", string.Empty, () => _actions.OpenAddress(address)), new("Copy link address", string.Empty, () => _actions.CopyText(address)), null]);
-            }
-            else
-            {
-                items.AddRange([new("Go to linked page", string.Empty, () => view.Follow(link)), null]);
-            }
-        }
-
         if (canAnnotate && view.Annotations.Selected is { IsEditable: true })
         {
-            items.AddRange([Item("Edit text", string.Empty, ViewCommand.EditNote), Item("Delete", "Del", ViewCommand.Delete), null]);
+            return [Item("Edit text", string.Empty, ViewCommand.EditNote), Item("Delete", "Del", ViewCommand.Delete)];
+        }
+
+        if (at is { } point && view.Text.LinkAt(point) is { } link)
+        {
+            return link.Address is { } address
+                ? [new("Open link", string.Empty, () => _actions.OpenAddress(address)), new("Copy link address", string.Empty, () => _actions.CopyText(address))]
+                : [new("Go to linked page", string.Empty, () => view.Follow(link))];
         }
 
         if (view.Text.Selection is { IsEmpty: false })
         {
-            items.Add(Item("Copy", "Ctrl+C", ViewCommand.Copy));
-            if (canAnnotate)
-            {
-                items.AddRange([Item("Highlight", "H", ViewCommand.Highlight), Item("Underline", "U", ViewCommand.Underline), Item("Strike out", "S", ViewCommand.StrikeOut)]);
-            }
-
-            items.Add(null);
+            var copy = Item("Copy", "Ctrl+C", ViewCommand.Copy);
+            return canAnnotate
+                ? [copy, null, Item("Highlight", "H", ViewCommand.Highlight), Item("Underline", "U", ViewCommand.Underline), Item("Strike out", "S", ViewCommand.StrikeOut)]
+                : [copy];
         }
 
-        var zoom = view.Viewport.Zoom.Mode;
-        items.AddRange(
+        var isMarked = view.Bookmarks.Any(b => b.Page == view.Viewport.CurrentPage);
+        return
         [
-            Item("Select all", "Ctrl+A", ViewCommand.SelectAll),
-            Item("Find", "Ctrl+F", ViewCommand.Find),
-            Item("Add or remove bookmark", "Ctrl+B", ViewCommand.ToggleBookmark),
-            null,
-            Item("Fit page", "Ctrl+0", ViewCommand.FitPage, zoom == ZoomMode.FitPage),
-            Item("Fit width", "Ctrl+2", ViewCommand.FitWidth, zoom == ZoomMode.FitWidth),
-            Item("Actual size", "Ctrl+1", ViewCommand.ActualSize),
-            Item("Rotate left", "Ctrl+Shift+Minus", ViewCommand.RotateLeft),
-            Item("Rotate right", "Ctrl+Shift+Plus", ViewCommand.RotateRight),
-            null,
-            Item("Dark mode", "D", ViewCommand.DarkPages, _settings.DarkPages),
-            Item("Full screen", "F11", ViewCommand.FullScreen, _isFullScreen),
-            null,
+            Item(isMarked ? "Remove bookmark" : "Add bookmark", "Ctrl+B", ViewCommand.ToggleBookmark),
             Item("Save a copy", "Ctrl+Shift+S", ViewCommand.SaveCopy),
-        ]);
-        return items;
+            Item(_isFullScreen ? "Leave full screen" : "Full screen", "F11", ViewCommand.FullScreen),
+        ];
 
-        MenuItem Item(string text, string keys, ViewCommand command, bool isChecked = false) => new(text, keys, () => Run(command), isChecked);
+        MenuItem Item(string text, string keys, ViewCommand command) => new(text, keys, () => Run(command));
     }
 }

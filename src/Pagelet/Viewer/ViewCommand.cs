@@ -12,6 +12,7 @@ internal enum ViewCommand
     FitWidth,
     FitPage,
     ActualSize,
+    ViewMode,
     RotateLeft,
     RotateRight,
     DarkPages,

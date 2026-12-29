@@ -50,6 +50,33 @@ public sealed class PageLayoutTests
         Assert.That(layout[0].Size, Is.EqualTo(new Size(800, 600)));
     }
 
+    [Test]
+    public void Facing_CoverAlone_IsCentredAndTheOthersStandInPairs()
+    {
+        var layout = new PageLayout([.. Enumerable.Repeat(new SizeF(100, 200), 4)], View, Zoom.Custom(1), 0, 1, new Arrangement(2, FirstAlone: true, IsContinuous: true));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(layout[0], Is.EqualTo(new PageBox(9, 259, new Size(100, 200), 1)));
+            Assert.That((layout[1].Top, layout[2].Top, layout[3].Top), Is.EqualTo((218L, 218L, 427L)));
+            Assert.That((layout[1].Left, layout[2].Left), Is.EqualTo((204, 313)));
+            Assert.That(layout[3].Left, Is.EqualTo(layout[1].Left));
+            Assert.That(layout.PageNear(320, 230), Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public void OneAtATime_SmallPages_EachHaveTheWholeViewToThemselves()
+    {
+        var layout = new PageLayout([.. Enumerable.Repeat(new SizeF(100, 200), 2)], View, Zoom.Custom(1), 0, 1, new Arrangement(1, false, IsContinuous: false));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((layout[0].Top, layout[1].Top), Is.EqualTo((109L, 418L + 109)));
+            Assert.That(layout.Around(1), Is.EqualTo((418L, 836L)));
+        }
+    }
+
     [TestCase(0, 0)]
     [TestCase(9, 0)]
     [TestCase(817, 0)]

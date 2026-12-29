@@ -7,12 +7,18 @@ namespace Pagelet.Viewer;
 internal sealed class Viewport
 {
     // Most of a glide is over after three times this long.
+    // At 96 dpi; less than one notch of the wheel.
+    private const float TurnDistance = 40;
+
     private static readonly TimeSpan GlideTime = TimeSpan.FromMilliseconds(35);
 
     private SizeF[] _pages = [];
     private (double X, double Y)? _target;
     private TimeSpan _glidedAt;
     private float _pixelsPerPoint = 96 / 72f;
+    private Arrangement _arrangement = Arrangement.Column;
+    private int _covered;
+    private double _beyond;
 
     public Viewport() => Layout = Build();
 
@@ -27,6 +33,8 @@ internal sealed class Viewport
     public double X { get; private set; }
 
     public double Y { get; private set; }
+
+    public bool IsContinuous => _arrangement.IsContinuous;
 
     public bool IsGliding => _target != null;
 
@@ -54,14 +62,26 @@ internal sealed class Viewport
         }
     }
 
-    public (int First, int Last) VisiblePages => IsEmpty ? (0, -1) : (Layout.PageAt(Y), Layout.PageAt(Y + Size.Height - 1));
+    public (int First, int Last) VisiblePages => IsEmpty ? (0, -1) : (Layout.PageAt(Y), Layout.LastPageAt(Y + Size.Height - 1));
 
     public float CurrentFactor => IsEmpty ? 1 : Layout[CurrentPage].Scale / _pixelsPerPoint;
 
     public void SetPages(SizeF[] pages) => Change(() => _pages = pages, Point.Empty);
 
-    public void Resize(Size size, float pixelsPerPoint) =>
-        Change(() => (Size, _pixelsPerPoint) = (new Size(Math.Max(1, size.Width), Math.Max(1, size.Height)), pixelsPerPoint), Point.Empty);
+    // Covered is height that a toolbar takes for now; it does not change the zoom.
+    public void Resize(Size size, float pixelsPerPoint, int covered = 0) =>
+        Change(() => (Size, _pixelsPerPoint, _covered) = (new Size(Math.Max(1, size.Width), Math.Max(1, size.Height)), pixelsPerPoint, covered), Point.Empty);
+
+    public void Arrange(Arrangement arrangement)
+    {
+        if (arrangement != _arrangement)
+        {
+            var page = CurrentPage;
+            _arrangement = arrangement;
+            Layout = Build();
+            GoTo(page);
+        }
+    }
 
     public void SetZoom(Zoom zoom) => Change(() => Zoom = zoom, new Point(Size.Width / 2, 0));
 
@@ -80,18 +100,52 @@ internal sealed class Viewport
         GoTo(page);
     }
 
-    public void ScrollBy(double x, double y) => ScrollTo(X + x, Y + y);
+    // One row at a time, scrolling past its end turns to the next one, after that distance.
+    public void ScrollBy(double x, double y, double? turnAfter = null)
+    {
+        if (!TurnPage(y, turnAfter))
+        {
+            DragTo(X + x, Y + y);
+        }
+    }
+
+    // Stays with what is on screen now.
+    public void DragTo(double x, double y) => ScrollTo(x, y, Layout.PageAt(Y));
+
+    // To the next or previous row of pages, from its top.
+    public void StepPage(int direction, TimeSpan? glideFrom = null)
+    {
+        if (IsEmpty)
+        {
+            return;
+        }
+
+        var page = Layout.Step(CurrentPage, direction);
+        if (glideFrom is { } now && _arrangement.IsContinuous)
+        {
+            GlideBy(0, Layout[page].Top - Layout.Margin - Y, now);
+        }
+        else
+        {
+            GoTo(page);
+        }
+    }
 
     // Scrolls over the next few frames; Glide moves it on. More of them add up.
     public void GlideBy(double x, double y, TimeSpan now)
     {
+        if (TurnPage(y, null))
+        {
+            return;
+        }
+
         if (_target == null)
         {
             _glidedAt = now;
         }
 
         var (fromX, fromY) = _target ?? (X, Y);
-        _target = Limit(fromX + x, fromY + y);
+        _target = Limit(fromX + x, fromY + y, Layout.PageAt(Y));
     }
 
     public void Glide(TimeSpan now)
@@ -115,14 +169,54 @@ internal sealed class Viewport
     public void Stop() => _target = null;
 
     // Any other way of moving ends a glide.
-    public void ScrollTo(double x, double y)
+    public void ScrollTo(double x, double y) => ScrollTo(x, y, Layout.PageAt(y + (Size.Height / 2.0)));
+
+    // So that this page is on screen, when not all are.
+    private void ScrollTo(double x, double y, int page)
     {
         Stop();
-        (X, Y) = Limit(x, y);
+        (X, Y) = Limit(x, y, page);
     }
 
-    private (double X, double Y) Limit(double x, double y) =>
-        (Math.Clamp(x, 0, Layout.Width - Size.Width), IsEmpty ? 0 : Math.Clamp(y, 0, Math.Max(0, Layout.Height - Size.Height)));
+    private (double X, double Y) Limit(double x, double y, int page)
+    {
+        var (start, end) = Layout.Around(page);
+        return (Math.Clamp(x, 0, Layout.Width - Size.Width), IsEmpty ? 0 : Math.Clamp(y, start, Math.Max(start, end - Size.Height)));
+    }
+
+    // True if the scrolling is used up: by a turn, or by the way to one.
+    private bool TurnPage(double y, double? turnAfter)
+    {
+        if (_arrangement.IsContinuous || IsEmpty || y.Equals(0))
+        {
+            return false;
+        }
+
+        var page = Layout.PageAt(Y);
+        var (start, end) = Layout.Around(page);
+        var at = _target?.Y ?? Y;
+        if (y > 0 ? at < end - Size.Height - 0.5 : at > start + 0.5)
+        {
+            _beyond = 0;
+            return false;
+        }
+
+        _beyond = Math.Sign(_beyond) == Math.Sign(y) ? _beyond + y : y;
+        if (Math.Abs(_beyond) < (turnAfter ?? TurnDistance * _pixelsPerPoint * 72 / 96))
+        {
+            return true;
+        }
+
+        _beyond = 0;
+        var next = Layout.Step(page, Math.Sign(y));
+        if (next != page)
+        {
+            var (from, to) = Layout.Around(next);
+            ScrollTo(X, y > 0 ? from : to, next);
+        }
+
+        return true;
+    }
 
     // Where a page is on screen.
     public Rectangle Bounds(int page)
@@ -166,28 +260,29 @@ internal sealed class Viewport
     {
         if (!IsEmpty)
         {
-            ScrollTo(X, Layout[Math.Clamp(page, 0, _pages.Length - 1)].Top - Layout.Margin);
+            page = Math.Clamp(page, 0, _pages.Length - 1);
+            ScrollTo(X, Layout[page].Top - Layout.Margin, page);
         }
     }
 
     public void GoTo(Place place)
     {
-        var page = Layout[Math.Min(place.Page, Layout.PageCount - 1)];
-        ScrollTo(X, page.Top + (place.Offset * page.Size.Height));
+        var page = Math.Min(place.Page, Layout.PageCount - 1);
+        ScrollTo(X, Layout[page].Top + (place.Offset * Layout[page].Size.Height), page);
     }
 
     // Brings a point of a page to the top of the screen.
     public void GoTo(int page, PointF target)
     {
         var at = InDocument(page, new RectangleF(target, SizeF.Empty));
-        ScrollTo(at.X >= X && at.X < X + Size.Width ? X : at.X - Layout.Margin, at.Y - Layout.Margin);
+        ScrollTo(at.X >= X && at.X < X + Size.Width ? X : at.X - Layout.Margin, at.Y - Layout.Margin, page);
     }
 
     // Scrolls only if the area is not on screen yet, and then to the middle.
     public void Reveal(int page, RectangleF area)
     {
         var at = InDocument(page, area);
-        ScrollTo(Centred(at.X, at.Size.Width, X, Size.Width), Centred(at.Y, at.Size.Height, Y, Size.Height));
+        ScrollTo(Centred(at.X, at.Size.Width, X, Size.Width), Centred(at.Y, at.Size.Height, Y, Size.Height), page);
 
         static double Centred(double start, float length, double position, int view) =>
             start >= position && start + length <= position + view ? position : start + ((length - view) / 2);
@@ -196,7 +291,7 @@ internal sealed class Viewport
     // The page at a point on screen, or the nearest one above, and the point on it: unrotated, in points.
     public (int Page, PointF At) ToPage(Point screen)
     {
-        var page = Layout.PageAt(Y + screen.Y);
+        var page = Layout.PageNear(X + screen.X, Y + screen.Y);
         return (page, On(page, screen));
     }
 
@@ -272,14 +367,14 @@ internal sealed class Viewport
         }
 
         double x = X + anchor.X, y = Y + anchor.Y;
-        var index = Layout.PageAt(y);
+        var index = Layout.PageNear(x, y);
         var before = Layout[index];
         change();
         Layout = Build();
         var after = Layout[Math.Min(index, Layout.PageCount - 1)];
         ScrollTo(
             Move(x, before.Left, before.Size.Width, after.Left, after.Size.Width) - anchor.X,
-            Move(y, before.Top, before.Size.Height, after.Top, after.Size.Height) - anchor.Y);
+            Move(y, before.Top, before.Size.Height, after.Top, after.Size.Height) - anchor.Y, Math.Min(index, Layout.PageCount - 1));
     }
 
     // Points on the page scale with it; the margins around it don't.
@@ -289,5 +384,5 @@ internal sealed class Viewport
         return newStart + ((inside - start) / length * newLength) + (at - inside);
     }
 
-    private PageLayout Build() => new(_pages, Size, Zoom, Rotation, _pixelsPerPoint);
+    private PageLayout Build() => new(_pages, Size, Zoom, Rotation, _pixelsPerPoint, _arrangement, _covered);
 }

@@ -347,13 +347,8 @@ internal sealed class Sidebar
         frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + Scaled(8) + indent, bounds.Y + Scaled(8), Scaled(4), bounds.Height - Scaled(16)), ListArea), color);
     }
 
-    private void DrawButton(DibSurface frame, Palette palette, ViewCommand command, Rectangle bounds, ViewCommand? hovered)
-    {
-        var face = bounds;
-        face.Inflate(-Scaled(2), -Scaled(3));
-        frame.Fill(Rectangle.Intersect(face, ListArea), command == hovered ? palette.Thumb : palette.Bar);
-        Icons.Draw(command, frame.Pixels(), frame.Size.Width, ListArea, bounds, _dpiScale * 0.85f, palette.Icon);
-    }
+    private void DrawButton(DibSurface frame, Palette palette, ViewCommand command, Rectangle bounds, ViewCommand? hovered) =>
+        Icons.Draw(command, frame.Pixels(), frame.Size.Width, ListArea, bounds, _dpiScale * 0.85f, command == hovered ? palette.Accent : palette.Muted);
 
     private void DrawEnd(DibSurface frame, Palette palette, TextPainter text, int row, string label)
     {

@@ -390,11 +390,11 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Notes.IsListed);
         var listed = Notes.All.Select(n => n.Page).ToList();
 
-        var row = NoteRow(3, fromRight: 100);
+        var row = NoteRow(5, fromRight: 100);
         Drag(row, row);
         PumpUntil(() => _window.View!.IsSettled);
         var shown = (Viewport.CurrentPage, Notes.Selected?.Text);
-        var bin = NoteRow(3, fromRight: 25);
+        var bin = NoteRow(5, fromRight: 25);
         Drag(bin, bin);
         PumpUntil(() => Notes.All.Count == 1);
         Viewport.ScrollTo(0, 0);
@@ -467,6 +467,16 @@ public sealed partial class MainWindowTests
             var area = _window.PageArea();
             return new Point(area.Left + (area.Width / 2) + offset, area.Top + (area.Height / 2) + offset);
         }
+    }
+
+    [Test]
+    public void Annotation_Added_CarriesTheNameOfTheWindowsUser()
+    {
+        OpenArticle();
+
+        AddRectangle();
+
+        Assert.That(Notes.On(0)[0].Author, Is.Not.Empty.And.EqualTo(Account.Name));
     }
 
     private void AddRectangle()

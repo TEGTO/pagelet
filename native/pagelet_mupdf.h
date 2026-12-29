@@ -102,7 +102,7 @@ typedef struct
 PGL_API pgl_status pgl_begin_edit(pgl_document *document, int first_page, int last_page);
 PGL_API pgl_status pgl_end_edit(pgl_document *document, int keep);
 // points: the top left corner of a note, the ends of an arrow, the line of a pen, two corners of each marked line or box.
-PGL_API pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text);
+PGL_API pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text, const char *author);
 // -1 and NULL leave the colour, text and area as they are. Only notes, text boxes and rectangles have an area to set.
 PGL_API pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, const char *text, const float *area);
 PGL_API pgl_status pgl_move_annotation(pgl_document *document, int page, int id, float dx, float dy);
