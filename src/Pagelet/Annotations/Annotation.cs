@@ -41,7 +41,7 @@ internal static class AnnotationKinds
 internal sealed record NewAnnotation(AnnotationKind Kind, int Page, PointF[] Points, uint Color, float Width = 0, string Text = "");
 
 // Lines are the strokes of a pen or an arrow, or two corners of each marked line of text.
-internal sealed record Annotation(int Id, int Page, AnnotationKind Kind, RectangleF Area, uint Color, float Width, PointF[][] Lines, string Text)
+internal sealed record Annotation(int Id, int Page, AnnotationKind Kind, RectangleF Area, uint Color, float Width, PointF[][] Lines, string Text, string Author = "")
 {
     public bool IsEditable => Kind != AnnotationKind.Other;
 

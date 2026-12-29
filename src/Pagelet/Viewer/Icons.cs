@@ -98,6 +98,8 @@ internal static class Icons
         [ViewCommand.DarkPages] = Moon,
         [ViewCommand.Find] = Glass,
         [ViewCommand.MatchCase] = Letters,
+        [ViewCommand.PreviousPage] = Up,
+        [ViewCommand.NextPage] = Down,
         [ViewCommand.FindPrevious] = Up,
         [ViewCommand.FindNext] = Down,
         [ViewCommand.CloseFind] = Cross,

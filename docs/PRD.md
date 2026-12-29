@@ -90,7 +90,7 @@ F9 shows or hides it; its width and last panel are remembered.
 - FR-B1 **Contents**: the PDF's own contents tree, with the current section marked.
 - FR-B2 **Bookmarks**: your bookmarks in page order: jump, rename, delete.
 - FR-B3 **Thumbnails**: page previews, rendered only when scrolled into view.
-- FR-B4 **Notes**: every annotation in the document by page, with its text: jump, delete.
+- FR-B4 **Notes**: every annotation in the document, grouped by page and then by who made it (when the PDF names them), with its text: jump, delete. Pages and people can be folded.
 
 ### 4.6 Bookmarks
 
@@ -138,7 +138,7 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 ## 5. UI
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
-- Top bar: sidebar button · page box · zoom · rotate · annotate · dark mode · search · options. Annotate opens a row with the tools, colours and widths, undo, redo and save.
+- Top bar: sidebar button · zoom · rotate at the left, previous page · page box · next page in the middle, annotate · dark mode · search · options at the right. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
 - A right click (or the menu key) on the pages opens a menu for what is there: a link, an annotation, selected text, and the view. It is a Windows menu in the colours of the theme.

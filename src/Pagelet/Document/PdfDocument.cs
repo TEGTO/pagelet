@@ -18,6 +18,7 @@ internal sealed unsafe class PdfDocument : IDisposable
     public const string BookmarkGroup = "My bookmarks";
 
     private const char LineBreak = '\u001F';
+    private const char AuthorEnd = '\u001E';
 
     private delegate MuPdfStatus TextReader(byte* buffer, nuint capacity, out nuint needed);
 
@@ -207,7 +208,10 @@ internal sealed unsafe class PdfDocument : IDisposable
             }
         }
 
-        return new Annotation(id, page, (AnnotationKind)kind, area, 0xFF000000 | (uint)color, width, lines, rest.ToString().Replace(LineBreak, '\n'));
+        var split = rest.IndexOf(AuthorEnd);
+        return new Annotation(id, page, (AnnotationKind)kind, area, 0xFF000000 | (uint)color, width, lines, Text(rest[(split + 1)..]), Text(rest[..split]).Trim());
+
+        static string Text(ReadOnlySpan<char> sent) => sent.ToString().Replace(LineBreak, '\n');
 
         static double Next(ref ReadOnlySpan<char> rest)
         {

@@ -390,11 +390,11 @@ public sealed partial class MainWindowTests
         PumpUntil(() => Notes.IsListed);
         var listed = Notes.All.Select(n => n.Page).ToList();
 
-        var row = NoteRow(1, fromRight: 100);
+        var row = NoteRow(3, fromRight: 100);
         Drag(row, row);
         PumpUntil(() => _window.View!.IsSettled);
         var shown = (Viewport.CurrentPage, Notes.Selected?.Text);
-        var bin = NoteRow(1, fromRight: 25);
+        var bin = NoteRow(3, fromRight: 25);
         Drag(bin, bin);
         PumpUntil(() => Notes.All.Count == 1);
         Viewport.ScrollTo(0, 0);
@@ -407,6 +407,26 @@ public sealed partial class MainWindowTests
             Assert.That(shown, Is.EqualTo((20, "Far away")));
             Assert.That(Viewport.CurrentPage, Is.EqualTo(20));
             Assert.That(_saved!.SidebarPanel, Is.EqualTo(SidebarPanel.Notes));
+        }
+    }
+
+    [Test]
+    public void NotesPanel_ClickOnAPage_FoldsItsNotes()
+    {
+        Open(TestPdf.Annotated());
+        Key(VkF9);
+        Click(ViewCommand.ShowNotes);
+        PumpUntil(() => Notes.IsListed);
+        Pump();
+        var all = _window.View!.NoteRows.Count;
+
+        Drag(NoteRow(0, fromRight: 100), NoteRow(0, fromRight: 100));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Notes.All.Select(n => n.Author).Distinct(), Is.EquivalentTo(["Ann", string.Empty]));
+            Assert.That(all, Is.EqualTo(Notes.All.Count + 2));
+            Assert.That(_window.View!.NoteRows.Count, Is.EqualTo(1));
         }
     }
 

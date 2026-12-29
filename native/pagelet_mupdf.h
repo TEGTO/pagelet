@@ -86,7 +86,7 @@ typedef enum
     PGL_ARROW = 8,
 } pgl_annotation_kind;
 
-// One line per visible annotation, the topmost last: "id kind color width x0 y0 x1 y1 lines (count x y x y ...)... text".
+// One line per visible annotation, the topmost last: "id kind color width x0 y0 x1 y1 lines (count x y x y ...)... author", 0x1E, text.
 // The id stays the same until the document is closed, also through a save. Line breaks in the text are sent as 0x1F.
 PGL_API pgl_status pgl_annotations(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);
 

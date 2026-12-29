@@ -3,7 +3,9 @@ namespace Pagelet.Viewer;
 internal enum ViewCommand
 {
     Open,
+    PreviousPage,
     EditPage,
+    NextPage,
     ZoomOut,
     EditZoom,
     ZoomIn,

@@ -65,7 +65,7 @@ internal static class OptionsPanel
             text.Draw(frame.Dc, Rows[row].Label, Place(panel, dpiScale, Padding, row, LabelWidth), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
         }
 
-        var hint = settings.WriteIntoPdf ? "Annotations and bookmarks go into the file with Ctrl+S." : "Annotations and bookmarks stay on this computer.";
+        var hint = settings.WriteIntoPdf ? "Annotations and bookmarks become part of the PDF." : "Kept on this computer. The PDF itself never changes.";
         var wide = Width - (2 * Padding);
         var line = Place(panel, dpiScale, Padding, Rows.Length, wide) with { Height = (int)(HintHeight * dpiScale) };
         line.Y -= (int)(RowGap / 2 * dpiScale);

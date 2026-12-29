@@ -9,6 +9,7 @@
 
 // Stands for a line break in annotation texts, which are sent one per line.
 #define TEXT_LINE_BREAK 0x1F
+#define AUTHOR_END 0x1E
 
 static int kind_of(enum pdf_annot_type type)
 {
@@ -154,12 +155,25 @@ static void append_lines(fz_context *ctx, fz_buffer *text, pdf_annot *annot)
     }
 }
 
+// Keeps to one line and leaves the separators to us.
+static void append_text(fz_context *ctx, fz_buffer *text, const char *c)
+{
+    for (; *c; c++)
+    {
+        if (*c == '\r' && c[1] == '\n')
+            continue;
+        if (*c == '\r' || *c == '\n')
+            fz_append_byte(ctx, text, TEXT_LINE_BREAK);
+        else
+            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' ');
+    }
+}
+
 static void append_annotation(fz_context *ctx, fz_buffer *text, pdf_annot *annot)
 {
     int kind = kind_of(pdf_annot_type(ctx, annot));
     int flags = pdf_annot_flags(ctx, annot);
     int id = pdf_to_num(ctx, pdf_annot_obj(ctx, annot));
-    const char *c;
     fz_rect area;
     if (flags & (PDF_ANNOT_IS_HIDDEN | PDF_ANNOT_IS_NO_VIEW))
         return;
@@ -176,15 +190,9 @@ static void append_annotation(fz_context *ctx, fz_buffer *text, pdf_annot *annot
     else
         append_lines(ctx, text, annot);
     fz_append_byte(ctx, text, ' ');
-    for (c = pdf_annot_contents(ctx, annot); *c; c++)
-    {
-        if (*c == '\r' && c[1] == '\n')
-            continue;
-        if (*c == '\r' || *c == '\n')
-            fz_append_byte(ctx, text, TEXT_LINE_BREAK);
-        else
-            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' ');
-    }
+    append_text(ctx, text, pdf_dict_get_text_string(ctx, pdf_annot_obj(ctx, annot), PDF_NAME(T)));
+    fz_append_byte(ctx, text, AUTHOR_END);
+    append_text(ctx, text, pdf_annot_contents(ctx, annot));
     fz_append_byte(ctx, text, '\n');
 }
 

@@ -368,6 +368,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
             case ViewCommand.RotateRight:
                 viewport.Rotate(90);
                 break;
+            case ViewCommand.PreviousPage:
+                StepPage(viewport, -1);
+                break;
+            case ViewCommand.NextPage:
+                StepPage(viewport, 1);
+                break;
             case ViewCommand.PageUp:
                 PageStep(viewport, -1);
                 break;
@@ -436,6 +442,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _settings = settings;
         _actions.SaveSettings(settings);
         Resize();
+    }
+
+    private void StepPage(Viewport viewport, int direction)
+    {
+        var page = Math.Clamp(viewport.CurrentPage + direction, 0, viewport.Layout.PageCount - 1);
+        Scroll(viewport, 0, viewport.Layout[page].Top - viewport.Layout.Margin - viewport.Y);
     }
 
     private void Scroll(Viewport viewport, double x, double y)

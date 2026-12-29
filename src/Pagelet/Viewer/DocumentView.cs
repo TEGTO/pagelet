@@ -81,6 +81,8 @@ internal sealed class DocumentView : IDisposable
 
     public RowList NoteRows { get; } = new();
 
+    public NoteList NoteList { get; } = new();
+
     // The row in the contents the top of the screen belongs to.
     public int? CurrentSection
     {

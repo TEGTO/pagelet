@@ -280,6 +280,23 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void PageButtons_DownDownUp_StepWholePages()
+    {
+        Open(TestPdf.WithPages(9));
+
+        Click(ViewCommand.NextPage);
+        Click(ViewCommand.NextPage);
+        var third = (Viewport.CurrentPage, Viewport.Bounds(2).Top);
+        Click(ViewCommand.PreviousPage);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(third, Is.EqualTo((2, Viewport.Layout.Margin)));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
     public void PageBox_LabelAndEnter_JumpsToThatPage()
     {
         Open(TestPdf.Mixed());
