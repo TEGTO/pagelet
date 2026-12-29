@@ -84,6 +84,7 @@ typedef enum
     PGL_TEXT_BOX = 6,
     PGL_RECTANGLE = 7,
     PGL_ARROW = 8,
+    PGL_SQUIGGLY = 9,
 } pgl_annotation_kind;
 
 // One line per visible annotation, the topmost last: "id kind color width x0 y0 x1 y1 lines (count x y x y ...)... author", 0x1E, text.

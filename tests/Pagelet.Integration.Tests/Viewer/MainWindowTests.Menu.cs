@@ -29,7 +29,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.View!.Bookmarks.Count == 1);
         Choose("None", OnPage(0, 400, 300));
 
-        Assert.That(_menu, Is.EqualTo(["Remove bookmark", "Save a copy", "Full screen"]));
+        Assert.That(_menu, Is.EqualTo(["Remove bookmark", "Select page", "Show bookmarks", "Show scroll bars", "Full screen", "Save a copy"]));
     }
 
     [Test]
@@ -53,7 +53,7 @@ public sealed partial class MainWindowTests
         Choose("Highlight", OnPage(0, 110, 188));
         PumpUntil(() => Notes.HasChanges);
 
-        Assert.That(_menu, Is.EqualTo(["Copy", "Highlight", "Underline", "Strike out"]));
+        Assert.That(_menu, Is.EqualTo(["Copy", "Highlight", "Underline", "Strike out", "Squiggly"]));
     }
 
     [Test]
@@ -128,6 +128,82 @@ public sealed partial class MainWindowTests
         {
             Assert.That(Viewport.CurrentFactor, Is.EqualTo(factor));
             Assert.That(Viewport.Size.Height, Is.LessThan(height));
+        }
+    }
+
+    [Test]
+    public void Menu_SelectPage_SelectsTheClickedPageOnly()
+    {
+        OpenArticle();
+
+        Choose("Select page", OnPage(0, 400, 300));
+
+        var selection = _window.View!.Text.Selection!;
+        Assert.That((selection.Start.Page, selection.End.Page, selection.IsEmpty), Is.EqualTo((0, 0, false)));
+    }
+
+    [Test]
+    public void Menu_ShowBookmarksAndScrollBars_SwitchThem()
+    {
+        OpenArticle();
+
+        Choose("Show scroll bars", OnPage(0, 400, 300));
+        Choose("Show bookmarks", OnPage(0, 400, 300));
+        var shown = _saved!;
+        Choose("Show bookmarks", OnPage(0, 400, 300));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((shown.ShowScrollBars, shown.ShowSidebar, shown.SidebarPanel), Is.EqualTo((false, true, SidebarPanel.Bookmarks)));
+            Assert.That(_saved!.ShowSidebar, Is.False);
+        }
+    }
+
+    [Test]
+    public void Author_TypedInTheOptions_IsWrittenIntoTheNextAnnotation()
+    {
+        OpenArticle();
+        Click(ViewCommand.Options);
+
+        Click(ViewCommand.EditAuthor);
+        Type(" Ann Example ");
+        Click(ViewCommand.Options);
+        AddRectangle();
+
+        Assert.That((_saved!.Author, Notes.On(0)[0].Author), Is.EqualTo(("Ann Example", "Ann Example")));
+    }
+
+    [Test]
+    public void AnnotationTools_Opened_TakeThePen()
+    {
+        OpenArticle();
+
+        Click(ViewCommand.Annotate);
+        var opened = _window.ActiveTool;
+        Click(ViewCommand.Annotate);
+
+        Assert.That((opened, _window.ActiveTool), Is.EqualTo(((AnnotationKind?)AnnotationKind.Pen, (AnnotationKind?)null)));
+    }
+
+    [Test]
+    public void Rectangle_DraggedAtItsCorner_ChangesSizeAndStaysSelected()
+    {
+        OpenArticle();
+        AddRectangle();
+        Drag(OnPage(0, 300, 330), OnPage(0, 300, 330));
+
+        var corner = OnPage(0, 400, 360) + new Size(3, 3);
+        var shape = ShapeAt(corner);
+        Drag(corner, OnPage(0, 450, 420) + new Size(3, 3));
+        PumpUntil(() => Notes.On(0)[0].Area.Width > 120);
+
+        var area = Notes.On(0)[0].Area;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(shape, Is.EqualTo(PointerShape.ResizeFalling));
+            Assert.That((area.Left, area.Top, area.Right, area.Bottom), Is.EqualTo((300f, 300f, 450f, 420f)).Using<(float, float, float, float)>((a, b) =>
+                Math.Abs(a.Item1 - b.Item1) < 3 && Math.Abs(a.Item2 - b.Item2) < 3 && Math.Abs(a.Item3 - b.Item3) < 3 && Math.Abs(a.Item4 - b.Item4) < 3));
+            Assert.That(Notes.Selected, Is.Not.Null);
         }
     }
 

@@ -68,6 +68,7 @@ internal sealed unsafe partial class MainWindow
     {
         var view = new DocumentView(worker, path, _cache) { Copied = _actions.CopyText, TriedPassword = triedPassword };
         view.Viewport.Arrange(Arrangement.From(_settings));
+        view.Annotations.Author = _settings.Author;
         worker.NotifyWith(() => PInvoke.PostMessage(Handle, WmDocumentReady, 0, 0));
         return view;
     }

@@ -27,6 +27,7 @@ internal sealed class ToolStyles : IEquatable<ToolStyles>
         [AnnotationKind.Highlight] = new(Yellow, 0),
         [AnnotationKind.Underline] = new(Red, 0),
         [AnnotationKind.StrikeOut] = new(Red, 0),
+        [AnnotationKind.Squiggly] = new(Red, 0),
         [AnnotationKind.Pen] = new(Red, 2),
         [AnnotationKind.TextBox] = new(Black, 0),
         [AnnotationKind.Rectangle] = new(Red, 2),

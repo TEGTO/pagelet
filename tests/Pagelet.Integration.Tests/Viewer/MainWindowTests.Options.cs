@@ -129,7 +129,8 @@ public sealed partial class MainWindowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(_window.OptionsBounds, Is.Not.Null);
-            Assert.That(_window.ActiveTool, Is.Null);
+            Assert.That(_window.ActiveTool, Is.EqualTo(AnnotationKind.Pen));
+            Assert.That(Notes.Draft, Is.Null);
         }
     }
 

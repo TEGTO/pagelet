@@ -24,6 +24,7 @@ public sealed class AnnotationTests
     [TestCase(nameof(AnnotationKind.Highlight))]
     [TestCase(nameof(AnnotationKind.Underline))]
     [TestCase(nameof(AnnotationKind.StrikeOut))]
+    [TestCase(nameof(AnnotationKind.Squiggly))]
     [TestCase(nameof(AnnotationKind.Pen))]
     [TestCase(nameof(AnnotationKind.TextBox))]
     [TestCase(nameof(AnnotationKind.Rectangle))]
@@ -75,6 +76,48 @@ public sealed class AnnotationTests
             Assert.That(after.Area.Y, Is.EqualTo(before.Area.Y + 30).Within(0.5));
             Assert.That(after.Area.Width, Is.EqualTo(before.Area.Width).Within(0.5));
         }
+    }
+
+    [TestCase(nameof(AnnotationKind.Pen))]
+    [TestCase(nameof(AnnotationKind.TextBox))]
+    [TestCase(nameof(AnnotationKind.Rectangle))]
+    public void Change_AreaOfEachResizableKind_FillsTheNewArea(string name)
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+        Add(document, Enum.Parse<AnnotationKind>(name));
+        var wanted = new RectangleF(50, 100, 300, 200);
+
+        document.Edit(0, 0, () => document.Change(document.ReadAnnotations(0)[0], area: wanted));
+
+        var area = document.ReadAnnotations(0).Single().Area;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(area.Left, Is.EqualTo(wanted.Left).Within(4));
+            Assert.That(area.Top, Is.EqualTo(wanted.Top).Within(4));
+            Assert.That(area.Right, Is.EqualTo(wanted.Right).Within(4));
+            Assert.That(area.Bottom, Is.EqualTo(wanted.Bottom).Within(4));
+        }
+    }
+
+    [Test]
+    public void Change_AreaOfAnArrow_MovesItsEnds()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+        Add(document, AnnotationKind.Arrow);
+
+        document.Edit(0, 0, () => document.Change(document.ReadAnnotations(0)[0], area: new RectangleF(300, 200, -100, 50)));
+
+        Assert.That(document.ReadAnnotations(0).Single().Lines, Is.EqualTo(new PointF[][] { [new(300, 200), new(200, 250)] }));
+    }
+
+    [Test]
+    public void Add_WithAnAuthor_WritesThatName()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+
+        document.Edit(0, 0, () => document.Add(New(AnnotationKind.Note) with { Author = "Ann Example" }));
+
+        Assert.That(document.ReadAnnotations(0).Single().Author, Is.EqualTo("Ann Example"));
     }
 
     [Test]

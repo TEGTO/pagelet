@@ -12,6 +12,9 @@ internal enum PointerShape
     ClosedHand,
     Link,
     Resize,
+    ResizeHeight,
+    ResizeFalling,
+    ResizeRising,
     Cross,
     Move,
 }
@@ -34,6 +37,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         SelectText,
         Draw,
         MoveAnnotation,
+        ResizeAnnotation,
     }
 
     private Drag _drag;
@@ -44,6 +48,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
     private bool _moved;
     private PageLink? _pressedLink;
     private Annotation? _pressed;
+    private Grip _grip;
     private bool _wasSelected;
     private int _clicks;
     private TimeSpan? _lastPress;
@@ -77,6 +82,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
                 Drag.MovePage => PointerShape.ClosedHand,
                 Drag.Draw => PointerShape.Cross,
                 Drag.MoveAnnotation => PointerShape.Move,
+                Drag.ResizeAnnotation => annotations.ShapeOf(_grip),
                 _ => PointerShape.Text,
             };
         }
@@ -84,6 +90,11 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         if (Tool != null)
         {
             return Tool.Kind.IsTextMarkup() ? PointerShape.Text : PointerShape.Cross;
+        }
+
+        if (annotations.GripAt(at, dpiScale) is { } grip)
+        {
+            return annotations.ShapeOf(grip);
         }
 
         if (annotations.CanMove(annotations.At(at, dpiScale)))
@@ -107,6 +118,13 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         if (Tool != null)
         {
             PressWithTool(Tool, at);
+            return;
+        }
+
+        if (!extend && annotations.GripAt(at, dpiScale) is { } grip)
+        {
+            (_drag, _grip) = (Drag.ResizeAnnotation, grip);
+            annotations.BeginResize(grip, at);
             return;
         }
 
@@ -168,6 +186,10 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         {
             annotations.ContinueMove(at);
         }
+        else if (_drag == Drag.ResizeAnnotation && _moved)
+        {
+            annotations.ContinueResize(at);
+        }
     }
 
     public void ScrollAtEdge()
@@ -192,6 +214,11 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         if (_drag == Drag.MoveAnnotation && _moved)
         {
             annotations.FinishMove();
+            annotations.Select(_pressed);
+        }
+        else if (_drag == Drag.ResizeAnnotation && _moved)
+        {
+            annotations.FinishResize();
         }
 
         _drag = Drag.None;
@@ -208,6 +235,7 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         }
 
         annotations.CancelMove();
+        annotations.CancelResize();
         (_drag, _pressedLink, _pressed) = (Drag.None, null, null);
     }
 

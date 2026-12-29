@@ -29,7 +29,6 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
         Key(VkF6);
-        Click(ViewCommand.Pen);
 
         Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
         WaitForNotes(1);
@@ -184,18 +183,16 @@ public sealed partial class MainWindowTests
     {
         OpenArticle();
         AddRectangle();
-        var edge = OnPage(0, 300, 330);
+        var edge = OnPage(0, 300, 317);
 
         Drag(edge, edge);
         Click(ViewCommand.Color3);
         PumpUntil(() => Notes.On(0)[0].Color == ToolStyles.Colors[2]);
         Click(ViewCommand.CustomColor);
         PumpUntil(() => Notes.On(0)[0].Color == PickedColor);
-        Drag(edge, OnPage(0, 340, 340));
+        Drag(edge, OnPage(0, 340, 327));
         PumpUntil(() => Notes.On(0)[0].Area.X > 330);
         var moved = Notes.On(0)[0].Area;
-        var newEdge = OnPage(0, 340, 340);
-        Drag(newEdge, newEdge);
         Key(VkDelete);
         WaitForNotes(0);
 

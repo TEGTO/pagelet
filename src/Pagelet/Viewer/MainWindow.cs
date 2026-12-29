@@ -61,6 +61,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private DibSurface? _frame;
     private InlineEdit? _edit;
     private Action<string> _acceptEdit = _ => { };
+    private bool _acceptsOnLeaving;
     private InlineEdit? _rename;
     private Action<string> _acceptRename = _ => { };
     private InlineEdit? _search;
@@ -150,6 +151,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private bool ShowsBar => !_isFullScreen || IsSearching || _showsOptions || _edit is { IsVisible: true };
 
     private Rectangle Bar => new(0, TabsHeight, ClientSize.Width, ShowsBar ? TopBar.Height(_dpiScale) : 0);
+
+    private bool ShowsBookmarkList => HasSidebar && _settings.SidebarPanel == SidebarPanel.Bookmarks;
 
     private bool HasSidebar => _settings.ShowSidebar && _view != null && !_isFullScreen;
 
@@ -283,12 +286,20 @@ internal sealed unsafe partial class MainWindow : IDisposable
             case ViewCommand.ShowBookmarks:
                 Change(_settings with { SidebarPanel = SidebarPanel.Bookmarks });
                 return;
+            case ViewCommand.ToggleBookmarkList:
+                Change(_settings with { ShowSidebar = !ShowsBookmarkList, SidebarPanel = SidebarPanel.Bookmarks });
+                return;
+            case ViewCommand.ToggleScrollBars:
+                Change(_settings with { ShowScrollBars = !_settings.ShowScrollBars });
+                return;
             case ViewCommand.ShowNotes:
                 Change(_settings with { SidebarPanel = SidebarPanel.Notes });
                 return;
             case ViewCommand.Annotate:
-                _settings = _settings with { ShowAnnotateBar = !ShowsAnnotateBar };
-                TakeTool(null);
+                var opens = !ShowsAnnotateBar;
+                _settings = _settings with { ShowAnnotateBar = opens };
+                _view?.Annotations.Select(null);
+                TakeTool(opens && _view is { Annotations.Obstacle: null } ? new Tool(AnnotationKind.Pen, _settings.Tools[AnnotationKind.Pen]) : null);
                 _actions.SaveSettings(_settings);
                 return;
             case ViewCommand.CloseTab:
@@ -481,14 +492,14 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private static string ZoomText(Viewport viewport) => string.Create(CultureInfo.InvariantCulture, $"{viewport.CurrentFactor * 100:F0}%");
 
-    private void Edit(ViewCommand field, string text, Action<string> accept)
+    private void Edit(ViewCommand field, string text, Action<string> accept, bool acceptsOnLeaving = false)
     {
-        _edit ??= new InlineEdit(Handle, PInvoke.ES_CENTER, EditKey, lostFocus: HideEdit);
-        _acceptEdit = accept;
+        _edit ??= new InlineEdit(Handle, PInvoke.ES_CENTER, EditKey, lostFocus: LeaveEdit);
+        (_acceptEdit, _acceptsOnLeaving) = (accept, acceptsOnLeaving);
         _edit.Text = text;
         _edit.Show();
         Resize(); // in full screen this brings the bar
-        _edit.Place(BarItems.First(i => i.Command == field).Bounds, _text);
+        _edit.Place(BarItems.Concat(OptionsItems).First(i => i.Command == field).Bounds, _text);
     }
 
     private void Rename(DocumentView view, Bookmark bookmark, Rectangle field)
@@ -525,6 +536,18 @@ internal sealed unsafe partial class MainWindow : IDisposable
         return true;
     }
 
+    private void LeaveEdit()
+    {
+        if (_edit is { IsVisible: true })
+        {
+            HideEdit();
+            if (_acceptsOnLeaving)
+            {
+                _acceptEdit(_edit.Text);
+            }
+        }
+    }
+
     private void HideEdit()
     {
         if (_edit is { IsVisible: true })
@@ -534,7 +557,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
     }
 
-    // Enter accepts; Esc or a click elsewhere gives up.
+    // Enter accepts and Esc gives up. So does a click elsewhere, except in the options.
     private bool EditKey(int key)
     {
         if (KeyMap.Find(key, ctrl: false, shift: false) == ViewCommand.Cancel)
@@ -1225,9 +1248,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private int MinThumb => (int)(32 * _dpiScale);
 
     private ScrollBar VerticalBar(Viewport viewport) =>
-        new(viewport.Size.Height, viewport.Size.Height, viewport.IsEmpty ? 0 : viewport.Layout.Height, viewport.Y, MinThumb);
+        new(viewport.Size.Height, viewport.Size.Height, viewport.IsEmpty || !_settings.ShowScrollBars ? 0 : viewport.Layout.Height, viewport.Y, MinThumb);
 
-    private ScrollBar HorizontalBar(Viewport viewport) => new(viewport.Size.Width, viewport.Size.Width, viewport.Layout.Width, viewport.X, MinThumb);
+    private ScrollBar HorizontalBar(Viewport viewport) => new(viewport.Size.Width, viewport.Size.Width, _settings.ShowScrollBars ? viewport.Layout.Width : 0, viewport.X, MinThumb);
 
     private Size ClientSize
     {

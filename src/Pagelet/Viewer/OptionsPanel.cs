@@ -23,6 +23,7 @@ internal static class OptionsPanel
         ("Open PDFs at", [(ViewCommand.OpenAtFitPage, "Fit page"), (ViewCommand.OpenAtFitWidth, "Fit width"), (ViewCommand.OpenAtActualSize, "100%")]),
         ("Smooth scrolling", [(ViewCommand.ScrollSmoothly, "On"), (ViewCommand.ScrollAtOnce, "Off")]),
         ("Keep changes", [(ViewCommand.KeepInPdf, "In the PDF"), (ViewCommand.KeepOutsidePdf, "Outside the PDF")]),
+        ("Author of notes", [(ViewCommand.EditAuthor, "Written into new annotations")]),
     ];
 
     private static readonly (ViewCommand Command, string Text)[] Links = [(ViewCommand.ShowLicence, "Licence"), (ViewCommand.ShowSource, "Source code")];
@@ -81,9 +82,11 @@ internal static class OptionsPanel
                 frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X, bounds.Bottom - mark, bounds.Width, mark), client), palette.Accent);
             }
 
-            text.Draw(frame.Dc, label, bounds, isLink || isChosen ? palette.Accent : palette.Icon, DRAW_TEXT_FORMAT.DT_CENTER);
+            text.Draw(frame.Dc, command == ViewCommand.EditAuthor ? AuthorOf(settings) : label, bounds, isLink || isChosen ? palette.Accent : palette.Icon, DRAW_TEXT_FORMAT.DT_CENTER);
         }
     }
+
+    public static string AuthorOf(AppSettings settings) => settings.Author.Length > 0 ? settings.Author : Account.Name;
 
     private static bool IsChosen(ViewCommand command, AppSettings settings) => command switch
     {

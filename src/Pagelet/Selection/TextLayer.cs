@@ -76,6 +76,8 @@ internal sealed class TextLayer(DocumentWorker worker, Viewport viewport)
 
     public void SelectAll() => Selection = TextSelection.Everything(viewport.Layout.PageCount);
 
+    public void SelectPage(int page) => Selection = TextSelection.At(TextUnit.Letter, page, new TextSpan(0, int.MaxValue));
+
     public void Deselect() => Selection = null;
 
     // The text arrives as a TextCopied event: a long selection has pages that must be read first.

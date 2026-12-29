@@ -66,6 +66,7 @@ internal static class Icons
     private static readonly PointF[][] Marker = [[new(5, 7.5f), new(10, 1.5f), new(13, 4), new(8, 10), new(5, 10), new(5, 7.5f)], [new(5, 10), new(3.5f, 11.3f)], [new(2, 14), new(14, 14)]];
     private static readonly PointF[][] LetterU = [[new(4, 2), new(4, 7), .. Arc(8, 7, 4, 180, 0), new(12, 2)], [new(3, 14), new(13, 14)]];
     private static readonly PointF[][] LetterS = [[.. Arc(8, 4.9f, 2.9f, -20, -270), .. Arc(8, 10.7f, 2.9f, -90, 160)], [new(2, 7.8f), new(14, 7.8f)]];
+    private static readonly PointF[][] Wave = [[new(4, 2), new(4, 5.5f), .. Arc(8, 5.5f, 4, 180, 0), new(12, 2)], [new(2, 14), new(4, 12), new(6, 14), new(8, 12), new(10, 14), new(12, 12), new(14, 14)]];
     private static readonly PointF[][] Sheet =
     [
         [new(2.5f, 2.5f), new(13.5f, 2.5f), new(13.5f, 9.5f), new(9.5f, 13.5f), new(2.5f, 13.5f), new(2.5f, 2.5f)], [new(13.5f, 9.5f), new(9.5f, 9.5f), new(9.5f, 13.5f)], [new(5, 5.8f), new(11, 5.8f)],
@@ -119,6 +120,7 @@ internal static class Icons
         [ViewCommand.Highlight] = Marker,
         [ViewCommand.Underline] = LetterU,
         [ViewCommand.StrikeOut] = LetterS,
+        [ViewCommand.Squiggly] = Wave,
         [ViewCommand.Note] = Sheet,
         [ViewCommand.Pen] = Scribble,
         [ViewCommand.TextBox] = LetterT,

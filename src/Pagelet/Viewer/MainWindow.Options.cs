@@ -1,5 +1,6 @@
 using System.Drawing;
 using Pagelet.App;
+using Pagelet.Native;
 using Pagelet.Settings;
 
 namespace Pagelet.Viewer;
@@ -29,6 +30,9 @@ internal sealed unsafe partial class MainWindow
             case ViewCommand.ShowSource:
                 _actions.OpenAddress(AppInfo.Source);
                 return;
+            case ViewCommand.EditAuthor:
+                Edit(command, OptionsPanel.AuthorOf(_settings), SetAuthor, acceptsOnLeaving: true);
+                return;
         }
 
         Change(command switch
@@ -48,6 +52,14 @@ internal sealed unsafe partial class MainWindow
             _actions.Changes.IsPreferred = !_settings.WriteIntoPdf;
             _tabs.ForEach(t => t.MoveChanges());
         }
+    }
+
+    // An empty name brings back that of the Windows user.
+    private void SetAuthor(string typed)
+    {
+        var name = typed.Trim();
+        Change(_settings with { Author = name == Account.Name ? string.Empty : name });
+        _tabs.ForEach(t => t.Annotations.Author = _settings.Author);
     }
 
     private Zoom StartZoom => _settings.DefaultZoom switch

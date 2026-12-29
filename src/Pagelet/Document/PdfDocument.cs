@@ -248,11 +248,11 @@ internal sealed unsafe class PdfDocument : IDisposable
         var values = new MuPdfAnnotation((int)annotation.Kind, (int)(annotation.Color & 0xFFFFFF), annotation.Width, annotation.Points.Length);
         fixed (PointF* points = annotation.Points)
         {
-            Check(MuPdf.AddAnnotation(_handle, annotation.Page, in values, (float*)points, annotation.Text, Account.Name));
+            Check(MuPdf.AddAnnotation(_handle, annotation.Page, in values, (float*)points, annotation.Text, annotation.Author.Length > 0 ? annotation.Author : Account.Name));
         }
     }
 
-    // Null leaves a value as it is. Only text boxes and rectangles have an area to set.
+    // Null leaves a value as it is. The area is what Grip.Box gives.
     public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null)
     {
         var box = area ?? default;

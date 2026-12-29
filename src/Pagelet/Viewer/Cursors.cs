@@ -40,6 +40,9 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
             PointerShape.Cross => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_CROSS),
             PointerShape.Move => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEALL),
             PointerShape.Resize => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEWE),
+            PointerShape.ResizeHeight => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENS),
+            PointerShape.ResizeFalling => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENWSE),
+            PointerShape.ResizeRising => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENESW),
             _ => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
         };
     }

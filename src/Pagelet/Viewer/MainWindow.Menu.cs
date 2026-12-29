@@ -91,16 +91,22 @@ internal sealed unsafe partial class MainWindow
         {
             var copy = Item("Copy", "Ctrl+C", ViewCommand.Copy);
             return canAnnotate
-                ? [copy, null, Item("Highlight", "H", ViewCommand.Highlight), Item("Underline", "U", ViewCommand.Underline), Item("Strike out", "S", ViewCommand.StrikeOut)]
+                ? [copy, null, Item("Highlight", "H", ViewCommand.Highlight), Item("Underline", "U", ViewCommand.Underline), Item("Strike out", "S", ViewCommand.StrikeOut), Item("Squiggly", "G", ViewCommand.Squiggly)]
                 : [copy];
         }
 
         var isMarked = view.Bookmarks.Any(b => b.Page == view.Viewport.CurrentPage);
+        var page = at is { } clicked ? view.Viewport.ToPage(clicked).Page : view.Viewport.CurrentPage;
         return
         [
             Item(isMarked ? "Remove bookmark" : "Add bookmark", "Ctrl+B", ViewCommand.ToggleBookmark),
+            new("Select page", string.Empty, () => view.Text.SelectPage(page)),
+            null,
+            Item("Show bookmarks", string.Empty, ViewCommand.ToggleBookmarkList) with { IsChecked = ShowsBookmarkList },
+            Item("Show scroll bars", string.Empty, ViewCommand.ToggleScrollBars) with { IsChecked = _settings.ShowScrollBars },
+            Item("Full screen", "F11", ViewCommand.FullScreen) with { IsChecked = _isFullScreen },
+            null,
             Item("Save a copy", "Ctrl+Shift+S", ViewCommand.SaveCopy),
-            Item(_isFullScreen ? "Leave full screen" : "Full screen", "F11", ViewCommand.FullScreen),
         ];
 
         MenuItem Item(string text, string keys, ViewCommand command) => new(text, keys, () => Run(command));

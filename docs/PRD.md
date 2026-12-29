@@ -76,7 +76,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
 - FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
 - FR-P5: Ctrl+C copies plain text, joining lines wrapped within a paragraph.
-- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note (only Copy when the file can't be annotated). It goes away on Esc, a click elsewhere, or scrolling.
+- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Squiggly · Note (only Copy when the file can't be annotated). It goes away on Esc, a click elsewhere, or scrolling.
 
 ### 4.4 Search
 
@@ -102,13 +102,13 @@ F9 shows or hides it; its width and last panel are remembered.
 
 ### 4.7 Annotations and notes
 
-- FR-A1 tools: **Highlight, Underline, Strikeout** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
-- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use. The row does not change the zoom.
+- FR-A1 tools: **Highlight, Underline, Strikeout, Squiggly** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
+- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use. The row does not change the zoom. Opening it takes the pen.
 - FR-A3: Hovering a note shows its text; clicking opens it for editing. Highlights, underlines and strikeouts can carry note text too.
-- FR-A4: Click an annotation to select it: move (except text markup), change colour, delete with Del. A double click edits a text box.
+- FR-A4: Click an annotation to select it: move or change its size by the handles around it (not text markup; notes only move), change colour, delete with Del. An arrow has a handle at each end. A double click edits a text box.
 - FR-A5: Six preset colours plus the Windows colour dialog; stroke width for pen, rectangle and arrow. The last choice is remembered per tool.
 - FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save. If the change is off screen, its page is shown.
-- FR-A7: Saved as standard PDF annotations, so other readers show them, with the full name of the Windows account as author (or its sign-in name), as in Okular. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
+- FR-A7: Saved as standard PDF annotations, so other readers show them, with an author. As in Okular that is the full name of the Windows account (or its sign-in name) unless another one is set in the options. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
 
 ### 4.8 Saving
 
@@ -131,7 +131,9 @@ Option **"Write changes into the PDF"**, on by default.
 | Write changes into the PDF | on |
 | Default zoom for new documents (fit page / fit width / 100%) | Fit page |
 | Smooth scrolling (on / off) | On |
+| Author of notes | Name of the Windows user |
 | View mode, continuous | Single page, on |
+| Show scroll bars (from the context menu) | On |
 
 Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
 
@@ -144,7 +146,7 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 - Top bar: sidebar button · zoom · view mode · rotate at the left, previous page · page box · next page in the middle, annotate · dark mode · search · options at the right. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
-- A right click (or the menu key) on the pages opens a menu for the one thing that is there: an annotation, a link or selected text; elsewhere bookmark, save a copy and full screen. It is a Windows menu in the colours of the theme.
+- A right click (or the menu key) on the pages opens a menu for the one thing that is there: an annotation, a link or selected text; elsewhere add a bookmark, select the page's text, show bookmarks, scroll bars or full screen, save a copy. It is a Windows menu in the colours of the theme.
 - Notices are one line under the top bar with a close button, not dialogs. Dialogs are only for questions that could lose data.
 - With no document open: an Open button and "or drop a PDF here".
 
@@ -162,7 +164,7 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 | Ctrl+Shift+plus / Ctrl+Shift+minus | Rotate right / left |
 | Ctrl+C / Ctrl+A | Copy / select all |
 | Ctrl+B | Add or remove bookmark |
-| H U S N P T R A | Highlight, underline, strikeout, note, pen, text box, rectangle, arrow |
+| H U S G N P T R A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, arrow |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward |
 | D | Dark mode |
