@@ -5,7 +5,7 @@ using Windows.Win32.Graphics.Gdi;
 namespace Pagelet.Viewer;
 
 // Search is null while the search box is closed.
-internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, bool Sidebar, SearchState? Search, ViewCommand? Hovered);
+internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, bool Annotate, bool Sidebar, SearchState? Search, ViewCommand? Hovered);
 
 internal sealed record SearchState(string Summary, bool MatchCase);
 
@@ -36,7 +36,8 @@ internal static class TopBar
         (ViewCommand.FitPage, Button, Gap, "Fit page (Ctrl+0)"),
         (ViewCommand.RotateLeft, Button, Group, "Rotate left (Ctrl+Shift+minus)"),
         (ViewCommand.RotateRight, Button, Gap, "Rotate right (Ctrl+Shift+plus)"),
-        (ViewCommand.DarkPages, Button, Group, "Dark pages (D)"),
+        (ViewCommand.Annotate, Button, Group, "Annotate (F6)"),
+        (ViewCommand.DarkPages, Button, Gap, "Dark pages (D)"),
     ];
 
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Searching =
@@ -109,6 +110,7 @@ internal static class TopBar
         ViewCommand.FitWidth => state.ZoomMode == ZoomMode.FitWidth,
         ViewCommand.FitPage => state.ZoomMode == ZoomMode.FitPage,
         ViewCommand.DarkPages => state.DarkPages,
+        ViewCommand.Annotate => state.Annotate,
         ViewCommand.ToggleSidebar => state.Sidebar,
         ViewCommand.MatchCase => state.Search is { MatchCase: true },
         _ => false,

@@ -15,6 +15,7 @@ namespace Pagelet.Integration.Tests.Viewer;
 public sealed partial class MainWindowTests
 {
     private const uint RgbMask = 0xFFFFFF;
+    private const uint PickedColor = 0xFF123456;
     private const uint WmDestroy = 0x0002;
     private const uint WmQuit = 0x0012;
     private const uint WmKeyDown = 0x0100;
@@ -57,6 +58,8 @@ public sealed partial class MainWindowTests
     private readonly List<string> _opened = [];
     private string? _copied;
     private readonly Dictionary<string, DocumentState> _states = [];
+    private readonly List<string> _asked = [];
+    private SaveChoice _answer;
 
     private Viewport Viewport => _window.View!.Viewport;
 
@@ -70,7 +73,10 @@ public sealed partial class MainWindowTests
         _copied = null;
         _opened.Clear();
         _states.Clear();
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep));
+        _asked.Clear();
+        _answer = SaveChoice.Cancel;
+        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
+            (_, name) => { _asked.Add(name); return _answer; }, (_, _) => PickedColor));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 

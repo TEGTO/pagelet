@@ -1,3 +1,4 @@
+using Pagelet.Annotations;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 
@@ -27,6 +28,28 @@ public sealed class SettingsStoreTests
 
         Assert.That(SettingsStore.Load(_path), Is.EqualTo((settings, (string?)null)));
     }
+
+    [Test]
+    public void Save_ChangedTool_LoadReturnsItAndLeavesTheOthers()
+    {
+        var pen = new ToolStyle(0xFF123456, 4);
+
+        SettingsStore.Save(_path, new AppSettings { ShowAnnotateBar = true, Tools = ToolStyles.Default.With(AnnotationKind.Pen, pen) });
+
+        var loaded = SettingsStore.Load(_path).Settings;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(loaded.ShowAnnotateBar, Is.True);
+            Assert.That(loaded.Tools[AnnotationKind.Pen], Is.EqualTo(pen));
+            Assert.That(loaded.Tools[AnnotationKind.Arrow], Is.EqualTo(ToolStyles.Default[AnnotationKind.Arrow]));
+        }
+    }
+
+    [TestCase("""{ "Tools": 3 }""")]
+    [TestCase("""{ "Tools": { "Pen": 1 } }""")]
+    [TestCase("""{ "Tools": { "Pen": { "Color": -1, "Width": 0 }, "Laser": { "Color": 1 } } }""")]
+    public void Deserialize_WrongTools_KeepsTheUsualPen(string text) =>
+        Assert.That(SettingsStore.Deserialize(text).Tools[AnnotationKind.Pen], Is.EqualTo(ToolStyles.Default[AnnotationKind.Pen]));
 
     [Test]
     public void Load_NoFile_ReturnsDefaultsSilently() =>

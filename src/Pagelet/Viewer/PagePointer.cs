@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Annotations;
 using Pagelet.Navigation;
 using Pagelet.Selection;
 
@@ -12,11 +13,16 @@ internal enum PointerShape
     ClosedHand,
     Link,
     Resize,
+    Cross,
+    Move,
 }
 
-// The one pointer: what is under it when the button goes down decides whether a drag selects text or moves the page.
+// What a click or a drag came to: at most one of them.
+internal readonly record struct PointerResult(PageLink? Link, Annotation? Annotation, Draft? Draft, bool WasSelected);
+
+// The one pointer: the tool, or else what is under it when the button goes down, decides what a drag does.
 // Points are relative to the page area.
-internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiScale, TimeSpan doubleClick)
+internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationLayer annotations, float dpiScale, TimeSpan doubleClick)
 {
     private const float ClickSlack = 4;
     private const float EdgeZone = 24;
@@ -27,6 +33,8 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
         None,
         MovePage,
         SelectText,
+        Draw,
+        MoveAnnotation,
     }
 
     private Drag _drag;
@@ -36,8 +44,12 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
     private double _startY;
     private bool _moved;
     private PageLink? _pressedLink;
+    private Annotation? _pressed;
+    private bool _wasSelected;
     private int _clicks;
     private TimeSpan? _lastPress;
+
+    public Tool? Tool { get; set; }
 
     public bool IsDragging => _drag != Drag.None;
 
@@ -61,7 +73,23 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
     {
         if (IsDragging)
         {
-            return _drag == Drag.MovePage ? PointerShape.ClosedHand : PointerShape.Text;
+            return _drag switch
+            {
+                Drag.MovePage => PointerShape.ClosedHand,
+                Drag.Draw => PointerShape.Cross,
+                Drag.MoveAnnotation => PointerShape.Move,
+                _ => PointerShape.Text,
+            };
+        }
+
+        if (Tool != null)
+        {
+            return Tool.Kind.IsTextMarkup() ? PointerShape.Text : PointerShape.Cross;
+        }
+
+        if (annotations.CanMove(annotations.At(at, dpiScale)))
+        {
+            return PointerShape.Move;
         }
 
         if (text.LinkAt(at) != null)
@@ -76,8 +104,22 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
     {
         _clicks = _clicks < 3 && time - _lastPress <= doubleClick && IsNear(at) ? _clicks + 1 : 1;
         (_lastPress, _start, _at, _startX, _startY, _moved) = (time, at, at, viewport.X, viewport.Y, false);
-        _pressedLink = extend ? null : text.LinkAt(at);
-        if (extend && text.Selection != null)
+        (_pressedLink, _pressed) = (null, null);
+        if (Tool != null)
+        {
+            PressWithTool(Tool, at);
+            return;
+        }
+
+        (_pressedLink, _pressed) = extend ? (null, null) : (text.LinkAt(at), annotations.At(at, dpiScale));
+        _wasSelected = _pressed != null && annotations.Selected == _pressed;
+        annotations.Select(null);
+        if (annotations.CanMove(_pressed))
+        {
+            _drag = Drag.MoveAnnotation;
+            annotations.BeginMove(_pressed!, at);
+        }
+        else if (extend && text.Selection != null)
         {
             _drag = Drag.SelectText;
             text.ExtendSelection(at);
@@ -93,6 +135,20 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
         }
     }
 
+    private void PressWithTool(Tool tool, Point at)
+    {
+        if (tool.Kind.IsTextMarkup())
+        {
+            _drag = Drag.SelectText;
+            text.Select(at, TextUnit.Letter);
+        }
+        else
+        {
+            _drag = Drag.Draw;
+            annotations.BeginDraft(tool, at);
+        }
+    }
+
     public void Move(Point at)
     {
         _at = at;
@@ -105,6 +161,14 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
         {
             text.ExtendSelection(at);
         }
+        else if (_drag == Drag.Draw)
+        {
+            annotations.ExtendDraft(at);
+        }
+        else if (_drag == Drag.MoveAnnotation && _moved)
+        {
+            annotations.ContinueMove(at);
+        }
     }
 
     public void ScrollAtEdge()
@@ -113,20 +177,40 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, float dpiSc
         text.ExtendSelection(_at);
     }
 
-    // Returns the link that was clicked, if any.
-    public PageLink? Release()
+    public PointerResult Release()
     {
         if (_drag == Drag.MovePage && !_moved)
         {
             text.Deselect();
         }
 
-        var clicked = IsDragging && !_moved && _clicks == 1 ? _pressedLink : null;
+        // A note lies on top of a link, but a marked link is still there to be followed.
+        // A double click on marked text still selects the word.
+        var isStill = IsDragging && !_moved;
+        var isClick = isStill && _clicks == 1;
+        var annotation = _pressed is { IsMovable: true } ? isStill : isClick && _pressed is { IsEditable: true } && _pressedLink == null;
+        var result = new PointerResult(isClick && !annotation ? _pressedLink : null, annotation ? _pressed : null, _drag == Drag.Draw ? annotations.FinishDraft() : null, _wasSelected);
+        if (_drag == Drag.MoveAnnotation && _moved)
+        {
+            annotations.FinishMove();
+        }
+
+        _drag = Drag.None;
         Cancel();
-        return clicked;
+        return result;
     }
 
-    public void Cancel() => (_drag, _pressedLink) = (Drag.None, null);
+    // Without an effect once the button was released.
+    public void Cancel()
+    {
+        if (_drag == Drag.Draw)
+        {
+            annotations.DropDraft();
+        }
+
+        annotations.CancelMove();
+        (_drag, _pressedLink, _pressed) = (Drag.None, null, null);
+    }
 
     private bool IsNear(Point at) => Math.Abs(at.X - _start.X) <= ClickSlack * dpiScale && Math.Abs(at.Y - _start.Y) <= ClickSlack * dpiScale;
 }

@@ -9,9 +9,14 @@ internal readonly record struct TileKey(int Page, float Scale, int Rotation, boo
 
     public bool IsThumbnail { get; init; }
 
+    // Counts the changes to the page.
+    public int Edition { get; init; }
+
     public bool SamePage(TileKey other) => Document == other.Document && Page == other.Page && IsThumbnail == other.IsThumbnail;
 
     public bool SameLook(TileKey other) => SamePage(other) && Rotation == other.Rotation && Dark == other.Dark;
+
+    public bool IsUpToDate(TileKey wanted) => SameLook(wanted) && Scale.Equals(wanted.Scale) && Edition == wanted.Edition;
 }
 
 internal abstract record WorkRequest(int Page);

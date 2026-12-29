@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Selection;
@@ -16,21 +17,26 @@ internal sealed unsafe class PdfDocument : IDisposable
 {
     public const string BookmarkGroup = "My bookmarks";
 
+    private const char LineBreak = '\u001F';
+
     private delegate MuPdfStatus TextReader(byte* buffer, nuint capacity, out nuint needed);
 
     private readonly MuPdfHandle _handle;
     private readonly DocumentTraits _traits;
     private MuPdfLetter[] _letters = new MuPdfLetter[4096];
 
-    private PdfDocument(string path, MuPdfHandle handle)
+    private PdfDocument(string path, FileStamp? stamp, MuPdfHandle handle)
     {
-        Path = path;
+        (Path, Stamp) = (path, stamp);
         _handle = handle;
         Check(MuPdf.Info(handle, out var pageCount, out _traits));
         PageCount = pageCount;
     }
 
     public string Path { get; }
+
+    // Of the content this document was opened with.
+    public FileStamp? Stamp { get; }
 
     public int PageCount { get; }
 
@@ -42,10 +48,11 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     public static PdfDocument Open(string path, string? password = null)
     {
+        var stamp = FileStamp.Of(path);
         Check(MuPdf.Open(path, password, out var handle));
         try
         {
-            return new PdfDocument(path, handle);
+            return new PdfDocument(path, stamp, handle);
         }
         catch (PdfException)
         {
@@ -163,19 +170,95 @@ internal sealed unsafe class PdfDocument : IDisposable
     // Decoded pictures and parsed pages; both are read again when needed.
     public void FreePictures() => Check(MuPdf.FreePictures(_handle));
 
-    public void AddNote(int page, PointF position, string text) => Check(MuPdf.AddNote(_handle, page, position.X, position.Y, text));
+    // The topmost last.
+    public Annotation[] ReadAnnotations(int page) =>
+        [.. ReadText((buffer, capacity, out needed) => MuPdf.Annotations(_handle, page, buffer, capacity, out needed))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => ParseAnnotation(page, line))];
 
-    public void AddTextBox(int page, RectangleF box, string text) =>
-        Check(MuPdf.AddTextBox(_handle, page, box.Left, box.Top, box.Right, box.Bottom, text));
-
-    public void AddArrow(int page, PointF from, PointF to) => Check(MuPdf.AddArrow(_handle, page, from.X, from.Y, to.X, to.Y));
-
-    public void AddHighlight(int page, RectangleF box) => Check(MuPdf.AddHighlight(_handle, page, box.Left, box.Top, box.Right, box.Bottom));
-
-    public int AnnotationCount(int page)
+    private static Annotation ParseAnnotation(int page, string line)
     {
-        Check(MuPdf.AnnotationCount(_handle, page, out var count));
-        return count;
+        var rest = line.AsSpan();
+        int id = (int)Next(ref rest), kind = (int)Next(ref rest), color = (int)Next(ref rest);
+        var width = (float)Next(ref rest);
+        var area = RectangleF.FromLTRB((float)Next(ref rest), (float)Next(ref rest), (float)Next(ref rest), (float)Next(ref rest));
+        var lines = new PointF[(int)Next(ref rest)][];
+        for (var i = 0; i < lines.Length; i++)
+        {
+            lines[i] = new PointF[(int)Next(ref rest)];
+            for (var k = 0; k < lines[i].Length; k++)
+            {
+                lines[i][k] = new PointF((float)Next(ref rest), (float)Next(ref rest));
+            }
+        }
+
+        return new Annotation(id, page, (AnnotationKind)kind, area, 0xFF000000 | (uint)color, width, lines, rest.ToString().Replace(LineBreak, '\n'));
+
+        static double Next(ref ReadOnlySpan<char> rest)
+        {
+            var end = rest.IndexOf(' ');
+            var number = double.Parse(rest[..end], CultureInfo.InvariantCulture);
+            rest = rest[(end + 1)..];
+            return number;
+        }
+    }
+
+    // Everything the action changes on these pages is undone together. If it fails, nothing is changed.
+    public void Edit(int firstPage, int lastPage, Action change)
+    {
+        Check(MuPdf.BeginEdit(_handle, firstPage, lastPage));
+        var done = false;
+        try
+        {
+            change();
+            done = true;
+        }
+        finally
+        {
+            var status = MuPdf.EndEdit(_handle, done ? 1 : 0);
+            if (done)
+            {
+                Check(status);
+            }
+        }
+    }
+
+    // The members that change annotations belong inside Edit.
+    public void Add(NewAnnotation annotation)
+    {
+        var values = new MuPdfAnnotation((int)annotation.Kind, (int)(annotation.Color & 0xFFFFFF), annotation.Width, annotation.Points.Length);
+        fixed (PointF* points = annotation.Points)
+        {
+            Check(MuPdf.AddAnnotation(_handle, annotation.Page, in values, (float*)points, annotation.Text));
+        }
+    }
+
+    // Null leaves a value as it is. Only text boxes and rectangles have an area to set.
+    public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null)
+    {
+        var box = area ?? default;
+        var corners = stackalloc float[] { box.Left, box.Top, box.Right, box.Bottom };
+        Check(MuPdf.ChangeAnnotation(_handle, annotation.Page, annotation.Id, color is { } value ? (int)(value & 0xFFFFFF) : -1, text, area == null ? null : corners));
+    }
+
+    public void Move(Annotation annotation, SizeF distance) => Check(MuPdf.MoveAnnotation(_handle, annotation.Page, annotation.Id, distance.Width, distance.Height));
+
+    public void Delete(Annotation annotation) => Check(MuPdf.DeleteAnnotation(_handle, annotation.Page, annotation.Id));
+
+    // Nothing to undo also means nothing to save.
+    public (bool CanUndo, bool CanRedo) EditState
+    {
+        get
+        {
+            Check(MuPdf.EditState(_handle, out var canUndo, out var canRedo));
+            return (canUndo != 0, canRedo != 0);
+        }
+    }
+
+    // Returns the pages that changed, or null when there was nothing to do.
+    public (int First, int Last)? Undo(bool redo)
+    {
+        Check(MuPdf.Undo(_handle, redo ? 1 : 0, out var first, out var last));
+        return first < 0 ? null : (first, last);
     }
 
     public void AddBookmark(string title, int page, float y) => Check(MuPdf.AddBookmark(_handle, BookmarkGroup, title, page, y));

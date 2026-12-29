@@ -12,14 +12,14 @@ internal sealed class FileWatch : IDisposable
     private readonly Action _changed;
     private readonly Timer _quiet;
     private readonly FileSystemWatcher? _watcher;
-    private (DateTime Written, long Length)? _known;
+    private FileStamp? _known;
     private int _attempts;
 
     // The content the caller knows is the one from before this call.
     public FileWatch(string path, Action changed)
     {
         (_path, _changed) = (path, changed);
-        _known = Stamp();
+        _known = FileStamp.Of(path);
         _quiet = new Timer(_ => Check());
         try
         {
@@ -35,6 +35,9 @@ internal sealed class FileWatch : IDisposable
             // Some network drives report no changes; the document is still readable.
         }
     }
+
+    // The content of the file now is the caller's own.
+    public void Accept() => _known = FileStamp.Of(_path);
 
     public void Dispose()
     {
@@ -62,7 +65,7 @@ internal sealed class FileWatch : IDisposable
 
     private void Check()
     {
-        if (Stamp() is not { } now || now == _known)
+        if (FileStamp.Of(_path) is not { } now || now == _known)
         {
             return; // deleted, or only touched
         }
@@ -79,19 +82,6 @@ internal sealed class FileWatch : IDisposable
 
         _known = now;
         _changed();
-    }
-
-    private (DateTime Written, long Length)? Stamp()
-    {
-        var file = new FileInfo(_path);
-        try
-        {
-            return file.Exists ? (file.LastWriteTimeUtc, file.Length) : null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
     }
 
     private bool IsLocked()

@@ -46,7 +46,7 @@ internal static class Program
         }
 
         using var window = new MainWindow(settings, new WindowActions(
-            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep));
+            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep, SaveDialog.Ask, ColorDialog.Ask));
         for (var i = 0; i < paths.Length; i++)
         {
             window.Open(paths[i], i == paths.Length - 1 ? worker : null);

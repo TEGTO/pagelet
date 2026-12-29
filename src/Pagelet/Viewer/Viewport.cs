@@ -154,17 +154,22 @@ internal sealed class Viewport
     public (int Page, PointF At) ToPage(Point screen)
     {
         var page = Layout.PageAt(Y + screen.Y);
-        var bounds = Bounds(page);
-        var scale = Layout[page].Scale;
-        float x = (screen.X - bounds.X) / scale, y = (screen.Y - bounds.Y) / scale;
-        var size = _pages[page];
-        return (page, Rotation switch
-        {
-            90 => new PointF(y, size.Height - x),
-            180 => new PointF(size.Width - x, size.Height - y),
-            270 => new PointF(size.Width - y, x),
-            _ => new PointF(x, y),
-        });
+        return (page, On(page, screen));
+    }
+
+    // The nearest point on that page.
+    public PointF ToPage(int page, Point screen)
+    {
+        var at = On(page, screen);
+        return new PointF(Math.Clamp(at.X, 0, _pages[page].Width), Math.Clamp(at.Y, 0, _pages[page].Height));
+    }
+
+    public SizeF UnturnedSize(int page) => _pages[page];
+
+    public PointF ToScreen(int page, PointF point)
+    {
+        var (bounds, at) = (Bounds(page), Scaled(page, new RectangleF(point, SizeF.Empty)));
+        return new PointF(bounds.X + at.X, bounds.Y + at.Y);
     }
 
     public Rectangle ToScreen(int page, RectangleF area)
@@ -174,6 +179,21 @@ internal sealed class Viewport
         return Rectangle.FromLTRB(
             bounds.X + (int)MathF.Floor(scaled.Left), bounds.Y + (int)MathF.Floor(scaled.Top),
             bounds.X + (int)MathF.Ceiling(scaled.Right), bounds.Y + (int)MathF.Ceiling(scaled.Bottom));
+    }
+
+    private PointF On(int page, Point screen)
+    {
+        var bounds = Bounds(page);
+        var scale = Layout[page].Scale;
+        float x = (screen.X - bounds.X) / scale, y = (screen.Y - bounds.Y) / scale;
+        var size = _pages[page];
+        return Rotation switch
+        {
+            90 => new PointF(y, size.Height - x),
+            180 => new PointF(size.Width - x, size.Height - y),
+            270 => new PointF(size.Width - y, x),
+            _ => new PointF(x, y),
+        };
     }
 
     // The top left corner in pixels from the start of the document. Doubles: long documents are beyond what a float counts exactly.

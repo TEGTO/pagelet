@@ -108,6 +108,23 @@ public sealed class TileTests
     }
 
     [Test]
+    public void StandIns_PageAsItWasBeforeAChange_IsFoundUntilDropped()
+    {
+        using var cache = new TileCache(limit: 10_000);
+        cache.Add(Tile(0));
+        cache.Add(Tile(0, Page with { Edition = 1 }));
+
+        var found = cache.StandIns(Page with { Edition = 1 }, Everything);
+        cache.DropStandIns(Page with { Edition = 1 });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(found.Select(i => i.Key.Edition), Is.EqualTo([0]));
+            Assert.That(cache.Count, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
     public void StandIns_OtherRotationOrDarkness_AreNotUsed()
     {
         using var cache = new TileCache(limit: 10_000);

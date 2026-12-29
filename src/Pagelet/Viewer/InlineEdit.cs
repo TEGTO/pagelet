@@ -21,16 +21,18 @@ internal sealed unsafe class InlineEdit : IDisposable
     private readonly HWND _parent;
     private readonly Func<int, bool> _key;
     private readonly Action? _lostFocus;
+    private readonly bool _hasLines;
     private bool _swallowLetter;
     private HBRUSH _brush;
 
     public InlineEdit(HWND parent, int style, Func<int, bool> key, Action? lostFocus = null)
     {
         (_parent, _key, _lostFocus) = (parent, key, lostFocus);
+        _hasLines = (style & PInvoke.ES_MULTILINE) != 0;
         _self = GCHandle.Alloc(this);
         fixed (char* name = "EDIT")
         {
-            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)(PInvoke.ES_AUTOHSCROLL | style),
+            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)((_hasLines ? 0 : PInvoke.ES_AUTOHSCROLL) | style),
                 0, 0, 0, 0, parent, HMENU.Null, HINSTANCE.Null, null);
         }
 
@@ -61,6 +63,15 @@ internal sealed unsafe class InlineEdit : IDisposable
         var height = Math.Min(field.Height, painter.LineHeight);
         PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y + ((field.Height - height) / 2), field.Width, height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
     }
+
+    // For one with several lines, which start at the top.
+    public void Fill(Rectangle field, TextPainter painter)
+    {
+        PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
+        PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y, Math.Max(0, field.Width), Math.Max(0, field.Height), SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+    }
+
+    public void MoveToEnd() => PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, int.MaxValue, int.MaxValue);
 
     public void Show()
     {
@@ -119,7 +130,7 @@ internal sealed unsafe class InlineEdit : IDisposable
 
                 break;
             // The edit box beeps at letters it has no use for, such as the one Ctrl+F makes.
-            case PInvoke.WM_CHAR when wParam.Value is VkReturn or VkEscape || (self._swallowLetter && wParam.Value is <= LastControlLetter and not Backspace):
+            case PInvoke.WM_CHAR when wParam.Value is VkEscape || (wParam.Value == VkReturn && !self._hasLines) || (self._swallowLetter && wParam.Value is <= LastControlLetter and not Backspace):
                 return default;
             case PInvoke.WM_KILLFOCUS:
                 self._lostFocus?.Invoke();
