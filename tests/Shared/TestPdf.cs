@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 
 namespace Pagelet.Tests.Shared;
@@ -6,6 +7,8 @@ namespace Pagelet.Tests.Shared;
 // Writes small PDFs by hand, so tests control every byte and need no licensed documents.
 internal sealed class TestPdf
 {
+    private const string LastBand = "1 0 1 rg 72 710 468 60 re f";
+
     private readonly List<string> _objects = [];
 
     private TestPdf()
@@ -51,6 +54,57 @@ internal sealed class TestPdf
         return pdf.Build();
     }
 
+    // A map-like page: 30,000 short coloured curves. The band comes last, so it appears when the page is complete.
+    public static byte[] Drawing()
+    {
+        var random = new Random(1);
+        var content = new StringBuilder("0.5 w ");
+        for (var i = 0; i < 30_000; i++)
+        {
+            int x = random.Next(40, 540), y = random.Next(40, 690);
+            content.Append(CultureInfo.InvariantCulture, $"0.{random.Next(10)} 0.{random.Next(10)} 0.5 RG {x} {y} m {x + random.Next(30)} {y + 9} {x + 9} {y + random.Next(30)} {x + 30} {y + 20} c S ");
+        }
+
+        return Pages(4, content + LastBand);
+    }
+
+    // Noisy A4 colour scans at 300 dpi.
+    public static byte[] Scan()
+    {
+        const int Width = 2480, Height = 3508;
+        var samples = new byte[Width * Height * 3];
+        var random = new Random(1);
+        for (var i = 0; i < samples.Length; i++)
+        {
+            samples[i] = (byte)(random.Next(8) + (i / (Width * 90) % 3 == 0 ? 40 : 240));
+        }
+
+        using var packed = new MemoryStream();
+        using (var zip = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            zip.Write(samples);
+        }
+
+        var hex = Convert.ToHexString(packed.GetBuffer(), 0, (int)packed.Length);
+        return Pages(4, "q 612 0 0 792 0 0 cm /Im1 Do Q " + LastBand,
+            $"<< /Type /XObject /Subtype /Image /Width {Width} /Height {Height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Length {hex.Length + 1} >>\nstream\n{hex}>\nendstream");
+    }
+
+    private static byte[] Pages(int count, string content, string picture = "<< >>")
+    {
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R >>");
+        pdf.Add($"<< /Type /Pages /Count {count} /Kids [{string.Join(' ', Enumerable.Range(0, count).Select(i => $"{5 + (i * 2)} 0 R"))}] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add(picture);
+        for (var i = 0; i < count; i++)
+        {
+            pdf.AddPage(content, "3 0 R");
+        }
+
+        return pdf.Build();
+    }
+
     // Japanese text ("日本語") in a font the file only names, as many older documents do.
     public static byte[] WithFontNotEmbedded()
     {
@@ -64,9 +118,40 @@ internal sealed class TestPdf
         return pdf.Build();
     }
 
-    private void AddPage(string content, string font)
+    // The first page draws for seconds; the second at once.
+    public static byte[] SlowPage()
     {
-        _objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 {font} >> >> /Contents {_objects.Count + 2} 0 R >>");
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R >>");
+        pdf.Add("<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.AddPage(string.Concat(Enumerable.Repeat("0 0 612 792 re f ", 200_000)), "3 0 R");
+        pdf.AddPage("BT /F1 24 Tf 80 700 Td (Quick) Tj ET", "3 0 R");
+        return pdf.Build();
+    }
+
+    // Page 1: text, a coloured bar and a small red picture. Page 2: a landscape "scan" (one white picture covering the page).
+    // Page 3: text. Labels: i, ii, then 1.
+    public static byte[] Mixed()
+    {
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r >> 2 << /S /D >>] >> >>");
+        pdf.Add("<< /Type /Pages /Count 3 /Kids [6 0 R 8 0 R 10 0 R] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add(Picture("FF0000"));
+        pdf.Add(Picture("FFFFFF"));
+        pdf.AddPage("1 0.85 0.2 rg 72 690 200 40 re f 0 g BT /F1 24 Tf 80 700 Td (Mixed page) Tj ET q 200 0 0 200 72 400 cm /Im1 Do Q", "3 0 R");
+        pdf.AddPage("q 792 0 0 612 0 0 cm /Im2 Do Q BT /F1 24 Tf 80 500 Td (Scanned page) Tj ET", "3 0 R", "792 612");
+        pdf.AddPage("BT /F1 24 Tf 80 700 Td (Last page) Tj ET", "3 0 R");
+        return pdf.Build();
+    }
+
+    private static string Picture(string color) =>
+        $"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {color.Length + 1} >>\nstream\n{color}>\nendstream";
+
+    private void AddPage(string content, string font, string size = "612 792")
+    {
+        _objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size}] /Resources << /Font << /F1 {font} >> /XObject << /Im1 4 0 R /Im2 5 0 R >> >> /Contents {_objects.Count + 2} 0 R >>");
         _objects.Add($"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
     }
 

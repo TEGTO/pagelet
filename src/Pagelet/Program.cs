@@ -1,6 +1,7 @@
 using Pagelet.App;
 using Pagelet.Document;
 using Pagelet.Logging;
+using Pagelet.Settings;
 using Pagelet.Viewer;
 
 namespace Pagelet;
@@ -15,24 +16,36 @@ internal static class Program
 #else
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Warning, DateTime.Now);
 #endif
-        if (args.Length != 1)
+        // Before anything else: the document opens while the window is being created.
+        var path = args.Length > 0 ? Path.GetFullPath(args[0]) : null;
+        var worker = path == null ? null : new DocumentWorker(path);
+
+        var (settings, warning) = SettingsStore.Load(AppPaths.SettingsFile);
+        if (warning != null)
         {
-            log.Error("Expected the path of a PDF as the only argument.");
-            return 2;
+            log.Warning(warning);
         }
 
+        using var window = new MainWindow(settings, changed => Save(changed, log));
+        if (path != null && worker != null)
+        {
+            window.Open(path, worker);
+        }
+
+        window.Show();
+        MessageLoop.Run();
+        return 0;
+    }
+
+    private static void Save(AppSettings settings, FileLog log)
+    {
         try
         {
-            using var document = PdfDocument.Open(Path.GetFullPath(args[0]));
-            using var window = new MainWindow(document);
-            window.Show();
-            MessageLoop.Run();
-            return 0;
+            SettingsStore.Save(AppPaths.SettingsFile, settings);
         }
-        catch (PdfException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            log.Error($"Cannot open the document: {ex.Message}");
-            return 1;
+            log.Warning($"Settings were not saved: {ex.Message}");
         }
     }
 }

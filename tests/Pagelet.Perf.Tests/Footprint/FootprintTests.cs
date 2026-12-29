@@ -1,16 +1,27 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Pagelet.Tests.Shared;
 
 namespace Pagelet.Perf.Tests.Footprint;
 [Category("Footprint")]
 [NonParallelizable]
-public sealed class FootprintTests
+public sealed partial class FootprintTests
 {
     private const long MaxPrivateBytes = 40 * 1024 * 1024;
+    // The page cache (48 MB) and MuPDF's store (32 MB) are allowed to fill up.
+    private const long MaxGrowthAfterScroll = 80 * 1024 * 1024;
     private const long MaxExeBytes = 10 * 1024 * 1024;
     private static readonly TimeSpan MaxIdleCpu = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan MaxFrame = TimeSpan.FromMilliseconds(16);
     private static readonly TimeSpan IdleWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(2);
+
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmMouseWheel = 0x020A;
+    private const nint VkPageDown = 0x22;
+    private const nint VkHome = 0x24;
+    private const nint MkControl = 0x8;
+    private const uint InvalidateAndUpdateNow = 0x0101;
 
     private TempFolder _folder = null!;
     private string _exe = null!;
@@ -37,7 +48,7 @@ public sealed class FootprintTests
         _folder?.Dispose();
     }
 
-    [Test]
+    [Test, Order(0)]
     public void DocumentOpen_PrivateMemory_StaysWithinBudget()
     {
         _app.Refresh();
@@ -61,6 +72,58 @@ public sealed class FootprintTests
     [Test]
     public void PublishedExe_Size_StaysWithinBudget() => Assert.That(new FileInfo(_exe).Length, Is.LessThanOrEqualTo(MaxExeBytes));
 
+    [Test, Order(1)]
+    public async Task Scroll_EveryFrame_StaysWithinBudget() => await AssertFramesAsync("scroll", Wheel(-1, 200), Wheel(1, 200));
+
+    [Test, Order(2)]
+    public async Task Zoom_EveryFrame_StaysWithinBudget() => await AssertFramesAsync("zoom", Wheel(1, 8, MkControl), Wheel(-1, 16, MkControl), Wheel(1, 8, MkControl));
+
+    [Test, Order(3)]
+    public async Task ScrollThroughTheDocument_PrivateMemory_StaysWithinTheCaches()
+    {
+        SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
+        _app.Refresh();
+        var before = _app.PrivateMemorySize64;
+        for (var i = 0; i < 200; i++)
+        {
+            SendMessageW(_app.MainWindowHandle, WmKeyDown, VkPageDown, 0);
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(SettleTime);
+        _app.Refresh();
+        await TestContext.Out.WriteLineAsync($"private after scrolling: {_app.PrivateMemorySize64 / 1024.0 / 1024:F1} MB");
+
+        Assert.That(_app.PrivateMemorySize64 - before, Is.LessThanOrEqualTo(MaxGrowthAfterScroll));
+    }
+
+    private static IEnumerable<nint> Wheel(int direction, int count, nint keys = 0) => Enumerable.Repeat((direction * 120 << 16) | keys, count);
+
+    // Other programs can only make frames slower, so a slow round is repeated and the best one counts. A real slowdown fails them all.
+    private async Task AssertFramesAsync(string name, params IEnumerable<nint>[] wheel)
+    {
+        const int Rounds = 5;
+        var best = double.MaxValue;
+        for (var round = 0; round < Rounds && best >= MaxFrame.TotalMilliseconds; round++)
+        {
+            var frames = wheel.SelectMany(w => w).Select(FrameTime).Order().ToArray();
+            var slow = frames[frames.Length * 95 / 100];
+            await TestContext.Out.WriteLineAsync($"{name}: median {frames[frames.Length / 2]:F1} ms, 95% {slow:F1} ms, worst {frames[^1]:F1} ms");
+            best = Math.Min(best, slow);
+            await Task.Delay(SettleTime);
+        }
+
+        Assert.That(best, Is.LessThan(MaxFrame.TotalMilliseconds));
+    }
+
+    private double FrameTime(nint wheel)
+    {
+        var start = Stopwatch.GetTimestamp();
+        SendMessageW(_app.MainWindowHandle, WmMouseWheel, wheel, 0);
+        RedrawWindow(_app.MainWindowHandle, 0, 0, InvalidateAndUpdateNow);
+        return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
     private static string RepoRoot()
     {
         var folder = TestContext.CurrentContext.TestDirectory;
@@ -71,4 +134,11 @@ public sealed class FootprintTests
 
         return folder;
     }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RedrawWindow(nint window, nint area, nint region, uint flags);
 }

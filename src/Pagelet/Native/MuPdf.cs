@@ -11,6 +11,7 @@ internal enum MuPdfStatus
     Ok = 0,
     Error = 1,
     PasswordNeeded = 2,
+    Cancelled = 3,
 }
 
 [Flags]
@@ -20,7 +21,11 @@ internal enum DocumentTraits
     Repaired = 1,
     CanAnnotate = 2,
     CanSaveIncrementally = 4,
+    HasLabels = 8,
 }
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct MuPdfView(int Page, float Scale, int Rotation, int Dark, int X, int Y, int Width, int Height);
 
 internal sealed class MuPdfHandle : SafeHandle
 {
@@ -39,7 +44,6 @@ internal sealed class MuPdfHandle : SafeHandle
 }
 
 // Mirrors native/pagelet_mupdf.h.
-
 internal static unsafe partial class MuPdf
 {
     private const string Library = "pagelet_mupdf";
@@ -56,11 +60,17 @@ internal static unsafe partial class MuPdf
     [LibraryImport(Library, EntryPoint = "pgl_info")]
     public static partial MuPdfStatus Info(MuPdfHandle document, out int pageCount, out DocumentTraits flags);
 
-    [LibraryImport(Library, EntryPoint = "pgl_page_size")]
-    public static partial MuPdfStatus PageSize(MuPdfHandle document, int page, out float width, out float height);
+    [LibraryImport(Library, EntryPoint = "pgl_page_sizes")]
+    public static partial MuPdfStatus PageSizes(MuPdfHandle document, int first, int count, float* sizes);
+
+    [LibraryImport(Library, EntryPoint = "pgl_page_label")]
+    public static partial MuPdfStatus PageLabel(MuPdfHandle document, int page, byte* buffer, nuint capacity);
 
     [LibraryImport(Library, EntryPoint = "pgl_render")]
-    public static partial MuPdfStatus Render(MuPdfHandle document, int page, float scale, int rotation, uint* pixels, int width, int height);
+    public static partial MuPdfStatus Render(MuPdfHandle document, in MuPdfView view, uint* pixels);
+
+    [LibraryImport(Library, EntryPoint = "pgl_cancel_render")]
+    public static partial void CancelRender(MuPdfHandle document, int cancel);
 
     [LibraryImport(Library, EntryPoint = "pgl_page_text")]
     public static partial MuPdfStatus PageText(MuPdfHandle document, int page, byte* buffer, nuint capacity, out nuint needed);

@@ -1,0 +1,68 @@
+namespace Pagelet.Viewer;
+
+internal enum ViewCommand
+{
+    Open,
+    EditPage,
+    ZoomOut,
+    EditZoom,
+    ZoomIn,
+    FitWidth,
+    FitPage,
+    ActualSize,
+    RotateLeft,
+    RotateRight,
+    DarkPages,
+    LineUp,
+    LineDown,
+    ScrollLeft,
+    ScrollRight,
+    PageUp,
+    PageDown,
+    Start,
+    End,
+}
+
+internal static class KeyMap
+{
+    private const int Shift = 0x100;
+    private const int Ctrl = 0x200;
+
+    // Virtual key codes; the numeric keypad has its own for digits, plus and minus.
+    private static readonly Dictionary<int, ViewCommand> Keys = new()
+    {
+        [Ctrl | 'O'] = ViewCommand.Open,
+        [Ctrl | 'G'] = ViewCommand.EditPage,
+        [Ctrl | 0xBB] = ViewCommand.ZoomIn,
+        [Ctrl | 0x6B] = ViewCommand.ZoomIn,
+        [Ctrl | 0xBD] = ViewCommand.ZoomOut,
+        [Ctrl | 0x6D] = ViewCommand.ZoomOut,
+        [Ctrl | '0'] = ViewCommand.FitPage,
+        [Ctrl | 0x60] = ViewCommand.FitPage,
+        [Ctrl | '1'] = ViewCommand.ActualSize,
+        [Ctrl | 0x61] = ViewCommand.ActualSize,
+        [Ctrl | '2'] = ViewCommand.FitWidth,
+        [Ctrl | 0x62] = ViewCommand.FitWidth,
+        [Ctrl | Shift | 0xBB] = ViewCommand.RotateRight,
+        [Ctrl | Shift | 0x6B] = ViewCommand.RotateRight,
+        [Ctrl | Shift | 0xBD] = ViewCommand.RotateLeft,
+        [Ctrl | Shift | 0x6D] = ViewCommand.RotateLeft,
+        ['D'] = ViewCommand.DarkPages,
+        [0x20] = ViewCommand.PageDown,
+        [Shift | 0x20] = ViewCommand.PageUp,
+        [0x21] = ViewCommand.PageUp,
+        [0x22] = ViewCommand.PageDown,
+        [0x23] = ViewCommand.End,
+        [0x24] = ViewCommand.Start,
+        [0x25] = ViewCommand.ScrollLeft,
+        [0x26] = ViewCommand.LineUp,
+        [0x27] = ViewCommand.ScrollRight,
+        [0x28] = ViewCommand.LineDown,
+    };
+
+    public static ViewCommand? Find(int virtualKey, bool ctrl, bool shift)
+    {
+        var key = virtualKey | (ctrl ? Ctrl : 0) | (shift ? Shift : 0);
+        return Keys.TryGetValue(key, out var command) ? command : null;
+    }
+}

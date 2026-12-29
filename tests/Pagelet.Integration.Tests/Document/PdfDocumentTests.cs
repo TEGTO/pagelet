@@ -1,6 +1,7 @@
 using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Tests.Shared;
+using Pagelet.Viewer;
 
 namespace Pagelet.Integration.Tests.Document;
 
@@ -24,7 +25,7 @@ public sealed class PdfDocumentTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(document.PageCount, Is.EqualTo(3));
-            Assert.That(document.PageSize(0), Is.EqualTo(new SizeF(612, 792)));
+            Assert.That(Sizes(document), Is.All.EqualTo(new SizeF(612, 792)));
             Assert.That(document.PageText(1), Does.Contain("Page 2").And.Contain("hello"));
             Assert.That(document.Contents(), Is.EqualTo("Chapter 1\n"));
             Assert.That(document.CanAnnotate, Is.True);
@@ -57,11 +58,11 @@ public sealed class PdfDocumentTests
         Assert.That(() => PdfDocument.Open(Path.Combine(_folder.Path, "none.pdf")), Throws.TypeOf<PdfException>());
 
     [Test]
-    public void PageSize_PageOutOfRange_Throws()
+    public void ReadPageSizes_PageOutOfRange_Throws()
     {
         using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
 
-        Assert.That(() => document.PageSize(5), Throws.TypeOf<PdfException>());
+        Assert.That(() => document.ReadPageSizes(5, new SizeF[1]), Throws.TypeOf<ArgumentOutOfRangeException>());
     }
 
     [Test]
@@ -97,10 +98,56 @@ public sealed class PdfDocumentTests
         Assert.That(Render(document, 0, new Size(612, 792)).Count(p => p != White), Is.InRange(4_000, 20_000));
     }
 
+    [Test]
+    public void Render_DarkPages_KeepsPicturesButDarkensPaperAndText()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Mixed()));
+        var pixels = new uint[612 * 792];
+
+        document.Render(new PageView(0, 1, 0, Dark: true, new Rectangle(0, 0, 612, 792)), pixels);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(pixels[(300 * 612) + 150], Is.EqualTo(0xFFFF0000));
+            Assert.That(pixels[0], Is.EqualTo(Palette.DarkPaper));
+            Assert.That(pixels, Has.Some.EqualTo(0xFFE6E6EB));
+        }
+    }
+
+    [Test]
+    public void Render_DarkScan_DarkensThePictureBecauseItIsThePaper()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Mixed()));
+        var pixels = new uint[100 * 100];
+
+        document.Render(new PageView(1, 1, 0, Dark: true, new Rectangle(300, 300, 100, 100)), pixels);
+
+        Assert.That(pixels, Is.All.EqualTo(Palette.DarkPaper));
+    }
+
+    [Test]
+    public void Render_PieceOfAPage_MatchesTheSamePartOfTheWholePage()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+        var whole = Render(document, 0, new Size(612, 792));
+        var piece = new uint[100 * 40];
+
+        document.Render(new PageView(0, 1, 0, Dark: false, new Rectangle(70, 65, 100, 40)), piece);
+
+        Assert.That(piece, Is.EqualTo(Enumerable.Range(0, 40).SelectMany(y => whole.Skip(((65 + y) * 612) + 70).Take(100))));
+    }
+
+    private static SizeF[] Sizes(PdfDocument document)
+    {
+        var sizes = new SizeF[document.PageCount];
+        document.ReadPageSizes(0, sizes);
+        return sizes;
+    }
+
     private static uint[] Render(PdfDocument document, int rotation, Size size)
     {
         var pixels = new uint[size.Width * size.Height];
-        document.Render(0, scale: 1, rotation, pixels, size);
+        document.Render(new PageView(0, 1, rotation, Dark: false, new Rectangle(Point.Empty, size)), pixels);
         return pixels;
     }
 }

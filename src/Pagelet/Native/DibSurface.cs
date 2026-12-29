@@ -16,19 +16,9 @@ internal sealed unsafe class DibSurface : IDisposable
 
     public DibSurface(Size size)
     {
+        Size = size;
         _pixelCount = size.Width * size.Height;
-        var info = new BITMAPINFO
-        {
-            bmiHeader = new BITMAPINFOHEADER
-            {
-                biSize = (uint)sizeof(BITMAPINFOHEADER),
-                biWidth = size.Width,
-                biHeight = -size.Height, // negative = top-down rows, so pixel index = y * width + x
-                biPlanes = 1,
-                biBitCount = 32,
-                biCompression = 0, // BI_RGB
-            },
-        };
+        var info = Describe(size);
 
         void* bits;
         _bitmap = PInvoke.CreateDIBSection(HDC.Null, &info, DIB_USAGE.DIB_RGB_COLORS, &bits, HANDLE.Null, 0);
@@ -42,6 +32,8 @@ internal sealed unsafe class DibSurface : IDisposable
         _previous = PInvoke.SelectObject(Dc, new HGDIOBJ(_bitmap.Value));
     }
 
+    public Size Size { get; }
+
     public HDC Dc { get; }
 
     // The span points into GDI memory the GC doesn't track: after Dispose it would be a use-after-free.
@@ -49,6 +41,70 @@ internal sealed unsafe class DibSurface : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return new(_bits, _pixelCount);
+    }
+
+    public void Fill(Rectangle area, uint color)
+    {
+        var pixels = Pixels();
+        var box = Rectangle.Intersect(area, new Rectangle(Point.Empty, Size));
+        for (var y = box.Top; y < box.Bottom; y++)
+        {
+            pixels.Slice((y * Size.Width) + box.Left, box.Width).Fill(color);
+        }
+    }
+
+    // Stretches a whole image over the target, or copies it when the sizes match. Only pixels inside the clip change.
+    public void DrawImage(ReadOnlySpan<uint> image, Size size, Rectangle target, Rectangle clip)
+    {
+        var visible = Rectangle.Intersect(Rectangle.Intersect(target, clip), new Rectangle(Point.Empty, Size));
+        if (visible.IsEmpty)
+        {
+            return;
+        }
+
+        if (target.Size == size)
+        {
+            var pixels = Pixels();
+            for (var y = visible.Top; y < visible.Bottom; y++)
+            {
+                image.Slice(((y - target.Top) * size.Width) + visible.Left - target.Left, visible.Width).CopyTo(pixels[((y * Size.Width) + visible.Left)..]);
+            }
+
+            return;
+        }
+
+        Stretch(image, size, target, visible);
+    }
+
+    // Nearest pixel, visible part only: several times faster than StretchDIBits, and the image is on screen for a few frames.
+    private void Stretch(ReadOnlySpan<uint> image, Size size, Rectangle target, Rectangle visible)
+    {
+        var columns = new int[visible.Width];
+        for (var x = 0; x < columns.Length; x++)
+        {
+            columns[x] = (int)((long)(visible.Left + x - target.Left) * size.Width / target.Width);
+        }
+
+        var pixels = Pixels();
+        var drawnRow = -1;
+        for (var y = visible.Top; y < visible.Bottom; y++)
+        {
+            var row = (int)((long)(y - target.Top) * size.Height / target.Height);
+            var to = pixels.Slice((y * Size.Width) + visible.Left, columns.Length);
+            if (row == drawnRow)
+            {
+                pixels.Slice(((y - 1) * Size.Width) + visible.Left, columns.Length).CopyTo(to);
+                continue;
+            }
+
+            var from = image.Slice(row * size.Width, size.Width);
+            for (var x = 0; x < to.Length; x++)
+            {
+                to[x] = from[columns[x]];
+            }
+
+            drawnRow = row;
+        }
     }
 
     public void Dispose()
@@ -63,4 +119,17 @@ internal sealed unsafe class DibSurface : IDisposable
         PInvoke.DeleteDC(Dc);
         PInvoke.DeleteObject(new HGDIOBJ(_bitmap.Value));
     }
+
+    private static BITMAPINFO Describe(Size size) => new()
+    {
+        bmiHeader = new BITMAPINFOHEADER
+        {
+            biSize = (uint)sizeof(BITMAPINFOHEADER),
+            biWidth = size.Width,
+            biHeight = -size.Height, // negative = top-down rows, so pixel index = y * width + x
+            biPlanes = 1,
+            biBitCount = 32,
+            biCompression = 0, // BI_RGB
+        },
+    };
 }

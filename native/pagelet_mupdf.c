@@ -1,16 +1,9 @@
 #include "internal.h"
-#include "pagelet_mupdf.h"
 
 #include <string.h>
 
 // Fonts, images and other decoded resources MuPDF may keep per document.
 #define STORE_LIMIT ((size_t)32 << 20)
-
-struct pgl_document
-{
-    fz_context *ctx;
-    pdf_document *pdf;
-};
 
 static __declspec(thread) char last_error[256];
 
@@ -19,15 +12,15 @@ const char *pgl_last_error(void)
     return last_error;
 }
 
-static pgl_status fail(const char *message)
+pgl_status pgl_fail(const char *message)
 {
     strncpy_s(last_error, sizeof last_error, message, _TRUNCATE);
     return PGL_ERROR;
 }
 
-static pgl_status caught(fz_context *ctx)
+pgl_status pgl_caught(fz_context *ctx)
 {
-    return fail(fz_caught_message(ctx));
+    return pgl_fail(fz_caught_message(ctx));
 }
 
 // MuPDF prints to stderr by default, which a windowed app doesn't have.
@@ -45,7 +38,7 @@ pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **do
 
     *document = NULL;
     if (!ctx)
-        return fail("out of memory");
+        return pgl_fail("out of memory");
 
     fz_set_warning_callback(ctx, ignore_message, NULL);
     fz_set_error_callback(ctx, ignore_message, NULL);
@@ -55,7 +48,7 @@ pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **do
     if (!opened)
     {
         fz_drop_context(ctx);
-        return fail("out of memory");
+        return pgl_fail("out of memory");
     }
 
     opened->ctx = ctx;
@@ -70,7 +63,7 @@ pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **do
     fz_always(ctx)
         fz_drop_stream(ctx, file);
     fz_catch(ctx)
-        status = caught(ctx);
+        status = pgl_caught(ctx);
 
     if (status != PGL_OK)
     {
@@ -89,6 +82,7 @@ void pgl_close(pgl_document *document)
         return;
 
     ctx = document->ctx;
+    pgl_forget_pages(document);
     pdf_drop_document(ctx, document->pdf);
     fz_free(ctx, document);
     fz_drop_context(ctx);
@@ -102,70 +96,34 @@ pgl_status pgl_info(pgl_document *document, int *page_count, int *flags)
         *page_count = pdf_count_pages(ctx, document->pdf);
         *flags = (pdf_was_repaired(ctx, document->pdf) ? PGL_REPAIRED : 0)
             | (pdf_has_permission(ctx, document->pdf, FZ_PERMISSION_ANNOTATE) ? PGL_CAN_ANNOTATE : 0)
-            | (pdf_can_be_saved_incrementally(ctx, document->pdf) ? PGL_CAN_INCREMENTAL : 0);
+            | (pdf_can_be_saved_incrementally(ctx, document->pdf) ? PGL_CAN_INCREMENTAL : 0)
+            | (pdf_dict_getp(ctx, pdf_trailer(ctx, document->pdf), "Root/PageLabels") ? PGL_HAS_LABELS : 0);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
-pgl_status pgl_page_size(pgl_document *document, int page, float *width, float *height)
+pgl_status pgl_page_sizes(pgl_document *document, int first, int count, float *sizes)
 {
     fz_context *ctx = document->ctx;
-    pdf_page *loaded = NULL;
-    fz_var(loaded);
-    fz_try(ctx)
+    int i;
+    for (i = 0; i < count; i++)
     {
-        fz_rect bounds;
-        loaded = pdf_load_page(ctx, document->pdf, page);
-        bounds = pdf_bound_page(ctx, loaded, FZ_CROP_BOX);
-        *width = bounds.x1 - bounds.x0;
-        *height = bounds.y1 - bounds.y0;
+        fz_rect box = fz_make_rect(0, 0, 612, 792); // a broken page keeps its place as a letter-sized sheet
+        fz_try(ctx)
+        {
+            // Reads two dictionary entries; loading the page would also parse its annotations and resources.
+            fz_matrix transform;
+            fz_rect bounds;
+            pdf_page_obj_transform_box(ctx, pdf_lookup_page_obj(ctx, document->pdf, first + i), &bounds, &transform, FZ_CROP_BOX);
+            box = fz_transform_rect(bounds, transform);
+        }
+        fz_catch(ctx)
+            fz_ignore_error(ctx);
+        sizes[i * 2] = box.x1 - box.x0;
+        sizes[i * 2 + 1] = box.y1 - box.y0;
     }
-    fz_always(ctx)
-        pdf_drop_page(ctx, loaded);
-    fz_catch(ctx)
-        return caught(ctx);
-    return PGL_OK;
-}
-
-pgl_status pgl_render(pgl_document *document, int page, float scale, int rotation, unsigned char *pixels, int width, int height)
-{
-    fz_context *ctx = document->ctx;
-    pdf_page *loaded = NULL;
-    fz_pixmap *pixmap = NULL;
-    fz_device *device = NULL;
-    fz_cookie cookie = { 0 };
-
-    if (width <= 0 || height <= 0)
-        return fail("empty target");
-
-    fz_var(loaded);
-    fz_var(pixmap);
-    fz_var(device);
-    fz_try(ctx)
-    {
-        fz_matrix transform = fz_pre_rotate(fz_scale(scale, scale), (float)rotation);
-        fz_rect bounds;
-        loaded = pdf_load_page(ctx, document->pdf, page);
-        bounds = fz_transform_rect(pdf_bound_page(ctx, loaded, FZ_CROP_BOX), transform);
-        transform = fz_concat(transform, fz_translate(-bounds.x0, -bounds.y0));
-
-        // Alpha only fills the fourth byte: the page is opaque white underneath.
-        pixmap = fz_new_pixmap_with_data(ctx, fz_device_bgr(ctx), width, height, NULL, 1, width * 4, pixels);
-        fz_clear_pixmap_with_value(ctx, pixmap, 0xFF);
-        device = fz_new_draw_device(ctx, fz_identity, pixmap);
-        pdf_run_page(ctx, loaded, device, transform, &cookie);
-        fz_close_device(ctx, device);
-    }
-    fz_always(ctx)
-    {
-        fz_drop_device(ctx, device);
-        fz_drop_pixmap(ctx, pixmap);
-        pdf_drop_page(ctx, loaded);
-    }
-    fz_catch(ctx)
-        return caught(ctx);
     return PGL_OK;
 }
 
@@ -175,6 +133,16 @@ static void copy_out(fz_context *ctx, fz_buffer *text, char *buffer, size_t capa
     *needed = strlen(content) + 1;
     if (*needed <= capacity)
         memcpy(buffer, content, *needed);
+}
+
+pgl_status pgl_page_label(pgl_document *document, int page, char *buffer, size_t capacity)
+{
+    fz_context *ctx = document->ctx;
+    fz_try(ctx)
+        pdf_page_label(ctx, document->pdf, page, buffer, capacity);
+    fz_catch(ctx)
+        return pgl_caught(ctx);
+    return PGL_OK;
 }
 
 pgl_status pgl_page_text(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed)
@@ -196,7 +164,7 @@ pgl_status pgl_page_text(pgl_document *document, int page, char *buffer, size_t 
         pdf_drop_page(ctx, loaded);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
@@ -252,6 +220,7 @@ static pgl_status add_annotation(pgl_document *document, int page, const annotat
     fz_var(annot);
     fz_try(ctx)
     {
+        pgl_forget_pages(document);
         loaded = pdf_load_page(ctx, document->pdf, page);
         annot = pdf_create_annot(ctx, loaded, values->type);
         fill_annotation(ctx, annot, values);
@@ -263,7 +232,7 @@ static pgl_status add_annotation(pgl_document *document, int page, const annotat
         pdf_drop_page(ctx, loaded);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
@@ -307,7 +276,7 @@ pgl_status pgl_annotation_count(pgl_document *document, int page, int *count)
     fz_always(ctx)
         pdf_drop_page(ctx, loaded);
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
@@ -361,7 +330,7 @@ pgl_status pgl_add_bookmark(pgl_document *document, const char *group, const cha
         fz_free(ctx, uri);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
@@ -398,7 +367,7 @@ pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, s
         fz_drop_buffer(ctx, text);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }
 
@@ -414,6 +383,6 @@ pgl_status pgl_append_changes(pgl_document *document, const char *copy_path)
         pdf_save_document(ctx, document->pdf, copy_path, &options);
     }
     fz_catch(ctx)
-        return caught(ctx);
+        return pgl_caught(ctx);
     return PGL_OK;
 }

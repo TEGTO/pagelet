@@ -21,6 +21,9 @@ internal sealed unsafe class NativeWindow : IDisposable
     // Return null to fall through to DefWindowProc.
     public delegate nint? MessageHandler(uint msg, WPARAM wParam, LPARAM lParam);
 
+    // The compiler stores the project's ApplicationIcon under this resource id.
+    private static readonly PCWSTR ApplicationIcon = new((char*)32512);
+
     private readonly string _className;
     private readonly HINSTANCE _instance;
     private readonly MessageHandler _handler;
@@ -44,6 +47,7 @@ internal sealed unsafe class NativeWindow : IDisposable
                 hInstance = _instance,
                 lpszClassName = name,
                 hbrBackground = new Windows.Win32.Graphics.Gdi.HBRUSH(options.Background),
+                hIcon = PInvoke.LoadIcon(_instance, ApplicationIcon),
                 hCursor = PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
             };
             PInvoke.RegisterClassEx(&windowClass);

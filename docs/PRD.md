@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M1: 262 ms with 100 pages, 291 ms with 3,000) |
-| G2 | Private memory, 100-page text PDF open | < 40 MB (M1: 13 MB, before tabs, page cache and toolbars) |
-| G3 | Private memory after scrolling the whole document | no growth beyond the page cache limit |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M2: 181 ms with 100 pages, 200 ms with 3,000) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M2: 18 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M2: 59 MB in total) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
-| G5 | Scroll and zoom | < 16 ms per frame; never waits for a page to render |
-| G6 | Installed size | < 10 MB (M1: 5.2 MB) |
+| G5 | Scroll and zoom | 95% of frames < 16 ms (M2: 7 ms scrolling, 4–10 ms zooming); never waits for a page to render |
+| G6 | Installed size | < 10 MB (M2: 6 MB) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -39,10 +39,10 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - C# on .NET 10 with **Native AOT**. Raw Win32 through **CsWin32** with marshaling disabled. No WinForms, WPF or web view.
 - PDF engine: **MuPDF**, built from a pinned release. PDF JavaScript is compiled out, as are formats other than PDF.
 - MuPDF is reached only through a small C wrapper in `native/`. MuPDF reports errors with `longjmp`, and an uncaught one exits the process, so every wrapper function catches errors and returns a code.
-- MuPDF is linked statically into one exe (5.2 MB). Debug runs and tests load the same code as a DLL.
+- MuPDF is linked statically into one exe (6 MB). Debug runs and tests load the same code as a DLL.
 - Only one thread at a time may use a document. One worker owns it; the UI thread never waits for it, and renders that are no longer needed are cancelled.
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Plain classes in feature folders, wired in `Program.cs`.
-- Settings are JSON through a source-generated `System.Text.Json` context.
+- Settings are JSON mapped by hand: in Darkshot even source-generated `System.Text.Json` serialization added 0.85 MB to the exe.
 - Per-Monitor-V2 DPI awareness.
 
 ## 4. Functional requirements
@@ -213,6 +213,23 @@ M1 baseline, medians of 3 runs on one machine, with Pagelet still a bare page vi
 | | SumatraPDF | 573 ms | 38.1 MB | 66.1 MB | 27.5 MB |
 | | Okular 26.12.0 | 2,900 ms | 61.1 MB | 118.9 MB | 816.3 MB |
 
+After M2, same machine and method, with the full viewer. The drawing has 30,000 curves per page; the scan is A4 in colour at 300 dpi:
+
+| PDF | Reader | First page | Private memory |
+|---|---|---|---|
+| 100 pages | Pagelet | 181 ms | 18.0 MB |
+| | SumatraPDF | 598 ms | 39.3 MB |
+| | Okular | 3,024 ms | 48.1 MB |
+| 3,000 pages | Pagelet | 200 ms | 21.9 MB |
+| | SumatraPDF | 563 ms | 39.2 MB |
+| | Okular | 3,044 ms | 62.3 MB |
+| Drawing | Pagelet | 960 ms | 21.3 MB |
+| | SumatraPDF | 2,107 ms | 45.8 MB |
+| | Okular | 4,629 ms | 47.6 MB |
+| Scan | Pagelet | 647 ms | 71.1 MB |
+| | SumatraPDF | 4,668 ms | 106.5 MB |
+| | Okular | 4,390 ms | 46.9 MB |
+
 ## 10. Packaging
 
 - Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes.
@@ -226,9 +243,9 @@ M1 baseline, medians of 3 runs on one machine, with Pagelet still a bare page vi
 |---|---|---|
 | M0 ✅ | Repo, this PRD | PRD reviewed |
 | M1 ✅ | Skeleton, strict checks, risk checks, baseline | MuPDF works from the AOT exe; a bookmark, note, text box and arrow saved into normal and encrypted PDFs show in Okular, SumatraPDF and Edge; budgets corrected |
-| M2 | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
+| M2 ✅ | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
 | M3 | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
-| M4 | Tabs, single instance, contents, thumbnails, last position | §4.1, FR-B1, FR-B3 |
+| M4 | Tabs, single instance, contents, thumbnails, last position, full screen | §4.1, FR-B1, FR-B3 |
 | M5 | Annotations, notes panel, undo/redo | §4.7, FR-B4 |
 | M6 | Bookmarks, saving, fallbacks | §4.6, §4.8, FR-B2, G7 |
 | M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |

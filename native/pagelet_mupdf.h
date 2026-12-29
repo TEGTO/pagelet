@@ -15,6 +15,7 @@ typedef enum
     PGL_OK = 0,
     PGL_ERROR = 1,
     PGL_PASSWORD_NEEDED = 2,
+    PGL_CANCELLED = 3,
 } pgl_status;
 
 // Bit flags of pgl_info.
@@ -23,6 +24,7 @@ enum
     PGL_REPAIRED = 1,         // damaged file: cannot be saved incrementally
     PGL_CAN_ANNOTATE = 2,     // the document's permissions allow annotations
     PGL_CAN_INCREMENTAL = 4,
+    PGL_HAS_LABELS = 8,       // pages have names of their own, such as i, ii, iii
 };
 
 typedef struct pgl_document pgl_document;
@@ -34,10 +36,25 @@ PGL_API void pgl_close(pgl_document *document);
 PGL_API const char *pgl_last_error(void);
 
 PGL_API pgl_status pgl_info(pgl_document *document, int *page_count, int *flags);
-PGL_API pgl_status pgl_page_size(pgl_document *document, int page, float *width, float *height);
+// sizes receives width and height in points for each page.
+PGL_API pgl_status pgl_page_sizes(pgl_document *document, int first, int count, float *sizes);
+PGL_API pgl_status pgl_page_label(pgl_document *document, int page, char *buffer, size_t capacity);
 
-// Draws the page's top left width x height pixels as 32bpp BGRX on white. rotation is in degrees, clockwise.
-PGL_API pgl_status pgl_render(pgl_document *document, int page, float scale, int rotation, unsigned char *pixels, int width, int height);
+// A width x height piece of the page, x and y pixels from the top left of the scaled and rotated page.
+typedef struct
+{
+    int page;
+    float scale;  // pixels per point
+    int rotation; // degrees, clockwise
+    int dark;     // dark paper and light text; pictures keep their colours
+    int x, y, width, height;
+} pgl_view;
+
+// Draws 32bpp BGRX, rows top down. Returns PGL_CANCELLED when pgl_cancel_render interrupted it.
+PGL_API pgl_status pgl_render(pgl_document *document, const pgl_view *view, unsigned char *pixels);
+// The one function another thread may call during a render. Stays in force, for later renders too, until called with 0:
+// a render that cleared it by itself would miss a cancel arriving just before it starts.
+PGL_API void pgl_cancel_render(pgl_document *document, int cancel);
 
 // needed receives the size including the terminator; nothing is written when capacity is smaller.
 PGL_API pgl_status pgl_page_text(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);

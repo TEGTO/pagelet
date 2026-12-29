@@ -22,6 +22,11 @@ public sealed class Samples
         File.WriteAllBytes(Path.Combine(folder, "text-3000.pdf"), TestPdf.ForBenchmark(3000));
         File.WriteAllBytes(Path.Combine(folder, "japanese.pdf"), TestPdf.WithFontNotEmbedded());
 
+        File.WriteAllBytes(Path.Combine(folder, "mixed.pdf"), TestPdf.Mixed());
+
+        File.WriteAllBytes(Path.Combine(folder, "drawing.pdf"), TestPdf.Drawing());
+        File.WriteAllBytes(Path.Combine(folder, "scan.pdf"), TestPdf.Scan());
+
         var plain = Path.Combine(folder, "saved.pdf");
         File.WriteAllBytes(plain, TestPdf.WithPages(2, withContents: true));
         Annotate(plain);
@@ -30,7 +35,7 @@ public sealed class Samples
         File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256-no-password.pdf"), encrypted, overwrite: true);
         Annotate(encrypted);
 
-        Assert.That(Directory.GetFiles(folder, "*.pdf"), Has.Length.EqualTo(5));
+        Assert.That(Directory.GetFiles(folder, "*.pdf"), Has.Length.EqualTo(8));
     }
 
     private static void Annotate(string path)

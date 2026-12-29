@@ -34,7 +34,10 @@ public class PageBenchmarks
     public void Open() => PdfDocument.Open(_path).Dispose();
 
     [Benchmark]
-    public void RenderPageAt200Percent() => _document.Render(1, scale: 2, rotation: 0, _pixels, _size);
+    public void RenderPageAt200Percent() => _document.Render(new PageView(1, 2, 0, Dark: false, new Rectangle(Point.Empty, _size)), _pixels);
+
+    [Benchmark]
+    public void RenderDarkPageAt200Percent() => _document.Render(new PageView(1, 2, 0, Dark: true, new Rectangle(Point.Empty, _size)), _pixels);
 
     [Benchmark]
     public string ReadPageText() => _document.PageText(1);

@@ -5,6 +5,9 @@ using Pagelet.Native;
 
 namespace Pagelet.Document;
 
+// Area is in pixels from the top left of the scaled and rotated page.
+internal readonly record struct PageView(int Page, float Scale, int Rotation, bool Dark, Rectangle Area);
+
 // An open PDF. MuPDF allows one thread at a time per document, so callers must not share an instance across threads.
 internal sealed unsafe class PdfDocument : IDisposable
 {
@@ -31,6 +34,8 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     public bool CanSaveIncrementally => _traits.HasFlag(DocumentTraits.CanSaveIncrementally);
 
+    public bool HasPageLabels => _traits.HasFlag(DocumentTraits.HasLabels);
+
     public static PdfDocument Open(string path, string? password = null)
     {
         Check(MuPdf.Open(path, password, out var handle));
@@ -45,22 +50,45 @@ internal sealed unsafe class PdfDocument : IDisposable
         }
     }
 
-    // In points (1/72 inch), unrotated.
-    public SizeF PageSize(int page)
+    // In points (1/72 inch), unrotated, starting at the given page.
+    public void ReadPageSizes(int first, Span<SizeF> sizes)
     {
-        Check(MuPdf.PageSize(_handle, page, out var width, out var height));
-        return new SizeF(width, height);
-    }
-
-    // Fills the target with the page's top-left corner; pixels are 0xAARRGGBB, rows top down.
-    public void Render(int page, float scale, int rotation, Span<uint> target, Size size)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(target.Length, size.Width * size.Height);
-        fixed (uint* pixels = target)
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(first + sizes.Length, PageCount);
+        fixed (SizeF* target = sizes)
         {
-            Check(MuPdf.Render(_handle, page, scale, rotation, pixels, size.Width, size.Height));
+            Check(MuPdf.PageSizes(_handle, first, sizes.Length, (float*)target));
         }
     }
+
+    public string PageLabel(int page)
+    {
+        const int Capacity = 64;
+        var buffer = stackalloc byte[Capacity];
+        Check(MuPdf.PageLabel(_handle, page, buffer, Capacity));
+        return Marshal.PtrToStringUTF8((nint)buffer)!;
+    }
+
+    // Fills the target with 0xAARRGGBB pixels, rows top down. False when CancelRender interrupted it.
+    public bool Render(PageView view, Span<uint> target)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(target.Length, view.Area.Width * view.Area.Height);
+        var native = new MuPdfView(view.Page, view.Scale, view.Rotation, view.Dark ? 1 : 0, view.Area.X, view.Area.Y, view.Area.Width, view.Area.Height);
+        fixed (uint* pixels = target)
+        {
+            var status = MuPdf.Render(_handle, in native, pixels);
+            if (status != MuPdfStatus.Cancelled)
+            {
+                Check(status);
+            }
+
+            return status == MuPdfStatus.Ok;
+        }
+    }
+
+    // The two members another thread may call. A cancel stays in force, for later renders too, until they are allowed again.
+    public void CancelRender() => MuPdf.CancelRender(_handle, 1);
+
+    public void AllowRender() => MuPdf.CancelRender(_handle, 0);
 
     public string PageText(int page) =>
         ReadText((buffer, capacity, out needed) => MuPdf.PageText(_handle, page, buffer, capacity, out needed));

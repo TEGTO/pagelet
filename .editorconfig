@@ -278,6 +278,11 @@ dotnet_naming_symbols.enum_members.required_modifiers =
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
 
+# CA1416: the target framework names no Windows version (that would pull in the WinRT projections), so the analyzer assumes
+# Windows 7. The PRD supports Windows 10 1903 and later.
+[src/**/*.cs]
+dotnet_diagnostic.CA1416.severity = none
+
 # CA1001: BenchmarkDotNet cleans up through [GlobalCleanup], NUnit through [TearDown].
 [tests/**/*.cs]
 dotnet_diagnostic.CA1001.severity = none
