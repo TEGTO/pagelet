@@ -18,8 +18,11 @@ internal static class SettingsStore
         json.WriteBoolean(nameof(AppSettings.IsContinuous), settings.IsContinuous);
         json.WriteBoolean(nameof(AppSettings.SmoothScrolling), settings.SmoothScrolling);
         json.WriteBoolean(nameof(AppSettings.ShowScrollBars), settings.ShowScrollBars);
+        json.WriteBoolean(nameof(AppSettings.ShowToolbar), settings.ShowToolbar);
+        json.WriteBoolean(nameof(AppSettings.RememberTabs), settings.RememberTabs);
         json.WriteString(nameof(AppSettings.Author), settings.Author);
         json.WriteBoolean(nameof(AppSettings.DarkPages), settings.DarkPages);
+        json.WriteString(nameof(AppSettings.ThemeBefore), settings.ThemeBefore.ToString());
         json.WriteBoolean(nameof(AppSettings.ShowSidebar), settings.ShowSidebar);
         json.WriteString(nameof(AppSettings.SidebarPanel), settings.SidebarPanel.ToString());
         json.WriteNumber(nameof(AppSettings.SidebarWidth), settings.SidebarWidth);
@@ -57,8 +60,11 @@ internal static class SettingsStore
             IsContinuous = JsonFile.Flag(json, nameof(AppSettings.IsContinuous)) ?? defaults.IsContinuous,
             SmoothScrolling = JsonFile.Flag(json, nameof(AppSettings.SmoothScrolling)) ?? defaults.SmoothScrolling,
             ShowScrollBars = JsonFile.Flag(json, nameof(AppSettings.ShowScrollBars)) ?? defaults.ShowScrollBars,
+            ShowToolbar = JsonFile.Flag(json, nameof(AppSettings.ShowToolbar)) ?? defaults.ShowToolbar,
+            RememberTabs = JsonFile.Flag(json, nameof(AppSettings.RememberTabs)) ?? defaults.RememberTabs,
             Author = JsonFile.Text(json, nameof(AppSettings.Author)) ?? defaults.Author,
             DarkPages = JsonFile.Flag(json, nameof(AppSettings.DarkPages)) ?? defaults.DarkPages,
+            ThemeBefore = JsonFile.Name<Theme>(json, nameof(AppSettings.ThemeBefore)) ?? defaults.ThemeBefore,
             ShowSidebar = JsonFile.Flag(json, nameof(AppSettings.ShowSidebar)) ?? defaults.ShowSidebar,
             SidebarPanel = JsonFile.Name<SidebarPanel>(json, nameof(AppSettings.SidebarPanel)) ?? defaults.SidebarPanel,
             SidebarWidth = (float)(JsonFile.Number(json, nameof(AppSettings.SidebarWidth)) ?? defaults.SidebarWidth),

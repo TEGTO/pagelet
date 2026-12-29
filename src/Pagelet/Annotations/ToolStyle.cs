@@ -1,6 +1,6 @@
 namespace Pagelet.Annotations;
 
-// The width is in points and only matters for kinds that have one.
+// The width is in points and only matters for kinds that have one. For a text box it is the font size.
 internal readonly record struct ToolStyle(uint Color, float Width);
 
 // What a drag on the page creates.
@@ -19,8 +19,6 @@ internal sealed class ToolStyles : IEquatable<ToolStyles>
 
     public static IReadOnlyList<uint> Colors { get; } = [Yellow, 0xFF6CCB5F, 0xFF3B8EEA, 0xFFF7903B, Red, Black];
 
-    public static IReadOnlyList<float> Widths { get; } = [1, 2, 4];
-
     public static ToolStyles Default { get; } = new(new()
     {
         [AnnotationKind.Note] = new(Yellow, 0),
@@ -29,8 +27,9 @@ internal sealed class ToolStyles : IEquatable<ToolStyles>
         [AnnotationKind.StrikeOut] = new(Red, 0),
         [AnnotationKind.Squiggly] = new(Red, 0),
         [AnnotationKind.Pen] = new(Red, 2),
-        [AnnotationKind.TextBox] = new(Black, 0),
+        [AnnotationKind.TextBox] = new(Black, 12),
         [AnnotationKind.Rectangle] = new(Red, 2),
+        [AnnotationKind.FilledRectangle] = new(Red, 0),
         [AnnotationKind.Arrow] = new(Red, 2),
     });
 

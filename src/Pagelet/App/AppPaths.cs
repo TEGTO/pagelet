@@ -11,6 +11,8 @@ internal static class AppPaths
 
     public static string RecentDocumentsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "documents.json");
 
+    public static string SessionFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "session.json");
+
     // Changes that are not written into their PDF.
     public static string ChangesDirectory { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "changes");
 

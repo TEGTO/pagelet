@@ -6,10 +6,12 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// Windows has no hand for moving a page, only the pointing one for links, so it is drawn here.
+// Those Windows lacks: a hand for moving a page, only the pointing one for links, and a circle for drawing.
 internal sealed unsafe class Cursors(float dpiScale) : IDisposable
 {
     private const int Side = 32;
+    private const float MinRing = 4; // or it would be hard to find
+    private const int MaxRing = 512; // at a high zoom it would become a huge picture
     private const float Outline = 4.8f;
     private const float Skin = 2.8f;
     private const uint Black = 0xFF000000;
@@ -23,9 +25,10 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
         [new(13, 18), new(22, 18), new(21, 24.5f), new(14, 24.5f), new(13, 18), new(21, 22), new(14, 22)], [new(14, 20), new(21, 20)],
     ];
 
+    private readonly Dictionary<int, HCURSOR> _pens = []; // by the width of the line
     private HCURSOR _closed;
 
-    public HCURSOR Get(PointerShape shape)
+    public HCURSOR Get(PointerShape shape, int stroke = 0)
     {
         if (shape == PointerShape.ClosedHand && _closed.IsNull)
         {
@@ -37,7 +40,7 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
             PointerShape.ClosedHand => _closed,
             PointerShape.Text => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_IBEAM),
             PointerShape.Link => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_HAND),
-            PointerShape.Cross => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_CROSS),
+            PointerShape.Draw when stroke > 0 => Pen(stroke),
             PointerShape.Move => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEALL),
             PointerShape.Resize => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEWE),
             PointerShape.ResizeHeight => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZENS),
@@ -50,6 +53,10 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
     public void Dispose()
     {
         PInvoke.DestroyCursor(_closed);
+        foreach (var pen in _pens.Values)
+        {
+            PInvoke.DestroyCursor(pen);
+        }
     }
 
     private HCURSOR Draw(PointF[][] lines)
@@ -71,7 +78,41 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
             colors[i] = ((shape[i] & 0xFF) << 24) | (colors[i] & ~Black);
         }
 
-        var mask = new byte[side * side / 8 * 2]; // ignored where the picture has transparency, but required
+        return Create(colors, side);
+    }
+
+    private HCURSOR Pen(int stroke)
+    {
+        stroke = Math.Min(stroke, MaxRing);
+        if (!_pens.TryGetValue(stroke, out var pen))
+        {
+            var ring = Math.Max(stroke, MinRing * dpiScale);
+            var side = (int)(ring + (4 * dpiScale)) | 1; // odd, so where it points is in the middle of a pixel
+            _pens[stroke] = pen = Create(Ring(side, dpiScale, ring), side);
+        }
+
+        return pen;
+    }
+
+    // Dark with a light edge on both sides, to show on any page.
+    internal static uint[] Ring(int side, float scale, float width)
+    {
+        var colors = new uint[side * side];
+        for (var i = 0; i < colors.Length; i++)
+        {
+            float x = (i % side) + 0.5f - (side / 2f), y = (i / side) + 0.5f - (side / 2f);
+            var distance = MathF.Abs(MathF.Sqrt((x * x) + (y * y)) - (width / 2));
+            colors[i] = ((uint)Covered(3) << 24) | (Strokes.Mix(White, Black, Covered(1.2f)) & ~Black);
+
+            int Covered(float line) => (int)(255 * Math.Clamp((line * scale / 2) + 0.5f - distance, 0, 1));
+        }
+
+        return colors;
+    }
+
+    private static HCURSOR Create(uint[] colors, int side)
+    {
+        var mask = new byte[(side + 15) / 16 * 2 * side]; // ignored where the picture has transparency, but required
         fixed (uint* pixels = colors)
         fixed (byte* bits = mask)
         {

@@ -193,12 +193,20 @@ internal sealed class DocumentView : IDisposable
         Annotations.ToggleBookmark(current, current == first && Viewport.Rotation == 0 ? Math.Max(0, at.Y) : 0, null);
     }
 
+    // The first time it is looked at.
+    public void Load() => _worker.Load();
+
     // Nobody looks at the document for now: only its tiles stay, as long as the cache has room.
     public void Rest()
     {
         _worker.Want([]);
-        _worker.FreePictures();
+        FreePictures();
     }
+
+    public void FreePictures() => _worker.FreePictures();
+
+    // All but those on screen and next to it.
+    public void DropUnusedTiles() => _cache.DropUnused(k => k.Document == _id);
 
     // A page number, else one of the document's own page labels.
     public int? FindPage(string text)

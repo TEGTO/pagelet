@@ -1,3 +1,4 @@
+AdjustWindowRectExForDpi
 AllowSetForegroundWindow
 AppendMenu
 BeginPaint
@@ -26,6 +27,7 @@ DispatchMessage
 DragAcceptFiles
 DragFinish
 DragQueryFile
+DrawIconEx
 DrawText
 DwmFlush
 DwmSetWindowAttribute
@@ -39,6 +41,7 @@ ES_LEFT
 ES_MULTILINE
 ES_PASSWORD
 EmptyClipboard
+EnableWindow
 EndPaint
 FillRect
 FindWindow
@@ -78,7 +81,6 @@ HTTOP
 HTTOPLEFT
 HTTOPRIGHT
 IDC_ARROW
-IDC_CROSS
 IDC_HAND
 IDC_IBEAM
 IDC_SIZEALL
@@ -92,8 +94,9 @@ IsZoomed
 KillTimer
 LoadCursor
 LoadIcon
+LoadImage
 LoadLibraryEx
-MESSAGEBOX_RESULT
+MINMAXINFO
 MonitorFromWindow
 NCCALCSIZE_PARAMS
 NetApiBufferFree
@@ -137,7 +140,6 @@ TTM_DELTOOLW
 TTS_ALWAYSTIP
 TTS_NOPREFIX
 TTTOOLINFOW
-TaskDialogIndirect
 TrackMouseEvent
 TrackPopupMenuEx
 TranslateMessage
@@ -157,6 +159,7 @@ WM_DPICHANGED
 WM_DROPFILES
 WM_ENDSESSION
 WM_ERASEBKGND
+WM_GETMINMAXINFO
 WM_KEYDOWN
 WM_KILLFOCUS
 WM_LBUTTONDOWN

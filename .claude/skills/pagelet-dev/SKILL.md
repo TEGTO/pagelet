@@ -26,7 +26,8 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 - Every MuPDF call sits inside `fz_try` in the C wrapper and returns a status. An error outside `fz_try` exits the process; one crossing C# frames corrupts it.
 - One thread at a time per `PdfDocument`: `DocumentWorker` owns it. The UI only calls `Want` (tiles, most important first) and `Collect`, and never waits.
 - `Viewer/`: `PageLayout`, `Viewport`, `TileGrid`, `TileCache`, `RowList` are plain logic without Win32; `MainWindow` routes messages (`.Tabs.cs`: tabs, reloading, passwords; `.Frame.cs`: title bar, full screen); `DocumentView` is one document, shown as a tab.
-- All tabs share one `TileCache`; `TileKey.Document` tells them apart. Call `DocumentView.Rest` when a document goes out of sight, so its worker drops decoded pictures.
+- Restored tabs have a deferred `DocumentWorker`: it starts with `Load`, when the tab is first activated.
+- All tabs share one `TileCache`; `TileKey.Document` tells them apart. Painting starts two timers that free memory once nothing was drawn for a while (`FreeMemory`). Call `DocumentView.Rest` when a document goes out of sight, so its worker drops decoded pictures.
 - `TitleBar`, `TopBar`, `Sidebar` compute their layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` tells Windows which part is which.
 - A changed file (`FileWatch`) opens in a second `DocumentView` that replaces the old one once it is readable.
 - `App/SingleInstance`: a second copy hands its paths to the first and exits. `PAGELET_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it.

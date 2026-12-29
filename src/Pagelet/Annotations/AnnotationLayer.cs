@@ -13,10 +13,14 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     private const float ClickSlack = 4;
     private const float FrameWidth = 1.5f;
     private const int FrameDistance = 3;
-    private const float ArrowHead = 5;
+    private const float ArrowHead = 8.8f; // by the width of the line, as MuPDF draws it in the end
+    private const float ArrowHeadSide = 4.5f;
     private const int GripSize = 7;
     private const int GripReach = 7;
     private const int RoomForMiddleGrip = 40;
+    private const float NoteMarkSize = 10; // in points, within what can be seen and does not cover too much
+    private const int LeastNoteMark = 10;
+    private const int MostNoteMark = 18;
 
     private readonly SortedDictionary<int, Annotation[]> _pages = [];
     private IReadOnlyList<Annotation>? _all;
@@ -28,6 +32,8 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     private int _unanswered;
     private bool _canUndo;
     private bool _isKept;
+    // Known before a shape is drawn, so the new one can be told from them.
+    private (int Page, HashSet<int> Before)? _selectsNew;
 
     // Why nothing can be changed, or null.
     public string? Obstacle { get; set; }
@@ -91,13 +97,18 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         foreach (var page in edited.Pages)
         {
             Set(page.Page, page.Annotations);
+            if (_unanswered == 0 && _selectsNew is var (drawnOn, before) && drawnOn == page.Page && Array.FindLast(page.Annotations, a => !before.Contains(a.Id)) is { } added)
+            {
+                _selectsNew = null;
+                Select(added);
+            }
         }
     }
 
     public void ApplyFailure()
     {
         _unanswered--;
-        Draft = null;
+        (Draft, _selectsNew) = (null, null);
     }
 
     public void ApplyKept() => HasKeptChanges = true;
@@ -135,15 +146,33 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         }
 
         var (page, point) = viewport.ToPage(at);
-        return Array.FindLast(On(page), a => a.Touches(point, ClickSlack * dpiScale / viewport.Layout[page].Scale));
+        return NoteMarkAt(at, dpiScale) ?? Array.FindLast(On(page), a => a.Touches(point, ClickSlack * dpiScale / viewport.Layout[page].Scale));
     }
 
-    public void Select(Annotation? annotation) => _selected = annotation == null ? null : (annotation.Page, annotation.Id);
+    // The one whose small note is there, which shows that it has a text.
+    public Annotation? NoteMarkAt(Point at, float dpiScale) =>
+        viewport.IsEmpty ? null : Array.FindLast(On(viewport.ToPage(at).Page), a => NoteMark(a, dpiScale)?.Contains(at) == true);
+
+    public void Select(Annotation? annotation) => (_selected, _selectsNew) = (annotation == null ? null : (annotation.Page, annotation.Id), null);
+
+    // Anywhere within the frame around the selected one, which can be moved from there.
+    public bool IsOnBox(Point at, float dpiScale)
+    {
+        if (viewport.IsEmpty || Selected is not { } selected || !CanMove(selected))
+        {
+            return false;
+        }
+
+        var box = viewport.ToScreen(selected.Page, selected.Area);
+        var reach = (int)((FrameDistance + ClickSlack) * dpiScale);
+        box.Inflate(reach, reach);
+        return box.Contains(at);
+    }
 
     public void BeginDraft(Tool tool, Point at)
     {
         var (page, _) = viewport.ToPage(at);
-        (Draft, _isDrawing) = (new Draft(tool, page, viewport.ToPage(page, at)), true);
+        (Draft, _isDrawing) = (new Draft(tool, page, viewport.ToPage(page, at), viewport.Layout[page].Scale), true);
     }
 
     public void ExtendDraft(Point at) => Draft!.MoveTo(viewport.ToPage(Draft.Page, at));
@@ -195,7 +224,7 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     {
         if (Selected is not { } selected || selected.Kind == AnnotationKind.Arrow)
         {
-            return PointerShape.Cross;
+            return PointerShape.Draw;
         }
 
         return Outwards(selected, grip) switch
@@ -230,6 +259,13 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
 
     public void CancelResize() => _resizing = null;
 
+    // Selected once it is there, to be adjusted at once.
+    public void AddSelected(NewAnnotation annotation)
+    {
+        Add(annotation);
+        _selectsNew = (annotation.Page, [.. On(annotation.Page).Select(a => a.Id)]);
+    }
+
     public void Add(NewAnnotation annotation) => Edit(annotation.Page, d => d.Add(annotation with { Author = Author }));
 
     public void Mark(AnnotationKind kind, TextSelection selection, uint color, string text = "")
@@ -238,8 +274,8 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         worker.Mark(kind, selection, color, text, Author);
     }
 
-    public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null) =>
-        Edit(annotation.Page, d => d.Change(annotation, color, text, area));
+    public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null, float? width = null) =>
+        Edit(annotation.Page, d => d.Change(annotation, color, text, area, width));
 
     public void Delete(Annotation annotation) => Edit(annotation.Page, d => d.Delete(annotation));
 
@@ -252,8 +288,31 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         }
     }
 
+    // Back to what is saved. Redo brings it back step by step.
+    public void Discard()
+    {
+        if (HasChanges)
+        {
+            _unanswered++;
+            worker.Discard();
+        }
+    }
+
     public void Draw(DibSurface frame, Rectangle area, Palette palette, float dpiScale)
     {
+        var (first, last) = viewport.VisiblePages;
+        for (var page = first; page <= last; page++)
+        {
+            foreach (var annotation in On(page))
+            {
+                if (NoteMark(annotation, dpiScale) is { } mark)
+                {
+                    mark.Offset(area.Location);
+                    NoteCard.DrawMark(frame, area, mark, annotation.Color);
+                }
+            }
+        }
+
         if (Draft != null)
         {
             DrawDraft(frame, area, palette, Draft);
@@ -278,6 +337,20 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     {
         _unanswered++;
         worker.Edit(page, page, change);
+    }
+
+    // At the end of the marked text or the corner of a shape, and mostly above it to leave the text readable.
+    private Rectangle? NoteMark(Annotation annotation, float dpiScale)
+    {
+        if (annotation.Text.Length == 0 || annotation.Kind is AnnotationKind.Note or AnnotationKind.TextBox or AnnotationKind.Other)
+        {
+            return null;
+        }
+
+        var end = annotation.Kind.IsTextMarkup() && annotation.Lines is [.., [var from, var to]] ? RectangleF.FromLTRB(from.X, from.Y, to.X, to.Y) : annotation.Area;
+        var box = viewport.ToScreen(annotation.Page, end);
+        var side = (int)Math.Clamp(NoteMarkSize * viewport.Layout[annotation.Page].Scale, LeastNoteMark * dpiScale, MostNoteMark * dpiScale);
+        return new Rectangle(box.Right - (side / 4), box.Top - (side * 2 / 3), side, side);
     }
 
     private void DrawResized(DibSurface frame, Rectangle area, Palette palette, float dpiScale, Annotation annotation, RectangleF box)
@@ -336,21 +409,24 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         switch (draft.Tool.Kind)
         {
             case AnnotationKind.Rectangle or AnnotationKind.TextBox:
-                PointF from = points[0], to = points[^1];
-                points = [from, new(to.X, from.Y), to, new(from.X, to.Y), from];
-                break;
+                var frameBox = viewport.ToScreen(draft.Page, draft.Box);
+                frameBox.Offset(area.Location);
+                var isText = draft.Tool.Kind == AnnotationKind.TextBox; // whose width is that of the letters
+                Frame(frame, area, frameBox, isText ? 1 : (int)MathF.Round(width), isText ? palette.Accent : draft.Tool.Style.Color); // sharp corners and the line inside, as MuPDF draws it in the end
+                return;
             case AnnotationKind.Arrow:
                 points.AddRange(Head(points[0], points[^1], width));
                 break;
+            case AnnotationKind.FilledRectangle:
+                var box = viewport.ToScreen(draft.Page, draft.Box);
+                box.Offset(area.Location);
+                frame.Fill(Rectangle.Intersect(box, area), draft.Tool.Style.Color);
+                return;
             case AnnotationKind.Note:
                 return;
         }
 
-        // One stroke at a time: each only touches the pixels around it, however long the line gets.
-        for (var i = 1; i < points.Count; i++)
-        {
-            Strokes.Draw(frame.Pixels(), frame.Size.Width, area, [points[i - 1], points[i]], width, draft.Tool.Kind == AnnotationKind.TextBox ? palette.Accent : draft.Tool.Style.Color);
-        }
+        Strokes.Draw(frame.Pixels(), frame.Size.Width, area, [.. points], width, draft.Tool.Style.Color);
 
         PointF OnScreen(PointF point)
         {
@@ -367,18 +443,22 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
             return [];
         }
 
-        var side = ArrowHead * width / length;
-        return [new(to.X - (side * (dx + (dy / 2))), to.Y - (side * (dy - (dx / 2)))), to, new(to.X - (side * (dx - (dy / 2))), to.Y - (side * (dy + (dx / 2))))];
+        float back = ArrowHead * width / length, side = ArrowHeadSide * width / length;
+        return [new(to.X - (back * dx) - (side * dy), to.Y - (back * dy) + (side * dx)), to, new(to.X - (back * dx) + (side * dy), to.Y - (back * dy) - (side * dx))];
     }
 
     private static void Outline(DibSurface frame, Rectangle area, Rectangle box, Palette palette, float dpiScale)
     {
         box.Offset(area.Location);
         box.Inflate((int)(FrameDistance * dpiScale), (int)(FrameDistance * dpiScale));
-        var width = Math.Max(1, (int)(FrameWidth * dpiScale));
+        Frame(frame, area, box, Math.Max(1, (int)(FrameWidth * dpiScale)), palette.Accent);
+    }
+
+    private static void Frame(DibSurface frame, Rectangle area, Rectangle box, int width, uint color)
+    {
         foreach (var side in (ReadOnlySpan<Rectangle>)[box with { Height = width }, box with { Y = box.Bottom - width, Height = width }, box with { Width = width }, box with { X = box.Right - width, Width = width }])
         {
-            frame.Fill(Rectangle.Intersect(side, area), palette.Accent);
+            frame.Fill(Rectangle.Intersect(side, area), color);
         }
     }
 }

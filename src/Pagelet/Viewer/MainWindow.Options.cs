@@ -30,6 +30,8 @@ internal sealed unsafe partial class MainWindow
             case ViewCommand.ShowSource:
                 _actions.OpenAddress(AppInfo.Source);
                 return;
+            case ViewCommand.ToggleSidebar when _isFullScreen && !_showsOptions:
+                return; // it isn't there, so nothing would seem to happen
             case ViewCommand.EditAuthor:
                 Edit(command, OptionsPanel.AuthorOf(_settings), SetAuthor, acceptsOnLeaving: true);
                 return;
@@ -37,14 +39,18 @@ internal sealed unsafe partial class MainWindow
 
         Change(command switch
         {
-            ViewCommand.WindowsTheme => _settings with { Theme = Theme.Windows },
-            ViewCommand.DarkTheme => _settings with { Theme = Theme.Dark },
-            ViewCommand.LightTheme => _settings with { Theme = Theme.Light },
+            ViewCommand.WindowsTheme => _settings with { Theme = Theme.Windows, ThemeBefore = Theme.Windows },
+            ViewCommand.DarkTheme => _settings with { Theme = Theme.Dark, ThemeBefore = Theme.Dark },
+            ViewCommand.LightTheme => _settings with { Theme = Theme.Light, ThemeBefore = Theme.Light },
             ViewCommand.OpenAtFitWidth => _settings with { DefaultZoom = DefaultZoom.FitWidth },
             ViewCommand.OpenAtFitPage => _settings with { DefaultZoom = DefaultZoom.FitPage },
             ViewCommand.OpenAtActualSize => _settings with { DefaultZoom = DefaultZoom.ActualSize },
-            ViewCommand.ScrollSmoothly or ViewCommand.ScrollAtOnce => _settings with { SmoothScrolling = command == ViewCommand.ScrollSmoothly },
-            _ => _settings with { WriteIntoPdf = command == ViewCommand.KeepInPdf },
+            ViewCommand.ToggleToolbar => _settings with { ShowToolbar = !_settings.ShowToolbar },
+            ViewCommand.ToggleSidebar => _settings with { ShowSidebar = !_settings.ShowSidebar },
+            ViewCommand.ToggleScrollBars => _settings with { ShowScrollBars = !_settings.ShowScrollBars },
+            ViewCommand.ToggleSmoothScrolling => _settings with { SmoothScrolling = !_settings.SmoothScrolling },
+            ViewCommand.ToggleRememberTabs => _settings with { RememberTabs = !_settings.RememberTabs },
+            _ => _settings with { WriteIntoPdf = !_settings.WriteIntoPdf },
         });
         ApplyTheme();
         if (_actions.Changes.IsPreferred == _settings.WriteIntoPdf)

@@ -54,10 +54,10 @@ public sealed partial class MainWindowTests
         var unsaved = Notes.HasChanges;
 
         Click(ViewCommand.Options);
-        Click(ViewCommand.KeepOutsidePdf);
+        Click(ViewCommand.ToggleWriteIntoPdf);
         PumpUntil(() => !Notes.CanSave);
         var kept = Directory.GetFiles(ChangesPath).Length;
-        Click(ViewCommand.KeepInPdf);
+        Click(ViewCommand.ToggleWriteIntoPdf);
         PumpUntil(() => Notes.CanSave);
         var wouldAsk = Notes.HasChanges;
         WithKey(VkControl, () => Key('S'));
@@ -78,7 +78,7 @@ public sealed partial class MainWindowTests
         OpenArticle();
         Click(ViewCommand.Options);
 
-        Click(ViewCommand.KeepOutsidePdf);
+        Click(ViewCommand.ToggleWriteIntoPdf);
         WithKey(VkControl, () => Key('W'));
 
         Assert.That(Directory.Exists(ChangesPath), Is.False);

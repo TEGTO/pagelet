@@ -20,8 +20,9 @@ internal static class SelectionBar
 
     public static IReadOnlyList<BarItem> TextItems(Point at, Size view, float dpiScale, bool canAnnotate) => Place(canAnnotate ? ForText : Copy, at, 0, view, dpiScale);
 
-    public static IReadOnlyList<BarItem> AnnotationItems(Rectangle annotation, Size view, float dpiScale) =>
-        Place(ForAnnotation, new Point(annotation.X + (annotation.Width / 2), annotation.Bottom), annotation.Height, view, dpiScale);
+    // With a field for the width of the given kind, if any, and the buttons beside it.
+    public static IReadOnlyList<BarItem> AnnotationItems(Rectangle annotation, Size view, float dpiScale, AnnotationKind? widthOf) =>
+        Place(widthOf is { } kind ? [.. AnnotateBar.WidthItems(kind).Select(i => new BarItem(i.Command, new Rectangle(0, 0, i.Width, 0), i.Tip)), .. ForAnnotation] : ForAnnotation, new Point(annotation.X + (annotation.Width / 2), annotation.Bottom), annotation.Height, view, dpiScale);
 
     public static Rectangle Bounds(IReadOnlyList<BarItem> items, float dpiScale)
     {
@@ -30,7 +31,7 @@ internal static class SelectionBar
         return bounds;
     }
 
-    public static void Draw(DibSurface frame, Rectangle clip, IReadOnlyList<BarItem> items, float dpiScale, Palette palette, uint color, ViewCommand? hovered)
+    public static void Draw(DibSurface frame, Rectangle clip, IReadOnlyList<BarItem> items, float dpiScale, Palette palette, uint color, StyledWidth? styled, ViewCommand? hovered, TextPainter text)
     {
         var bounds = Bounds(items, dpiScale);
         frame.Fill(Rectangle.Intersect(bounds, clip), palette.Thumb);
@@ -38,12 +39,18 @@ internal static class SelectionBar
         frame.Fill(Rectangle.Intersect(bounds, clip), palette.Bar);
         foreach (var (command, button, _) in items)
         {
+            if (command == ViewCommand.EditWidth)
+            {
+                AnnotateBar.DrawWidth(frame, clip, button, palette, styled, command == hovered, text);
+                continue;
+            }
+
             if (command == hovered)
             {
                 frame.Fill(Rectangle.Intersect(button, clip), palette.Hover);
             }
 
-            if (!Swatches.Draw(frame, clip, command, button, dpiScale, palette, new ToolStyle(color, 0)))
+            if (!Swatches.Draw(frame, clip, command, button, dpiScale, palette, color))
             {
                 Icons.Draw(command, frame.Pixels(), frame.Size.Width, clip, button, dpiScale, palette.Icon);
             }
@@ -53,7 +60,7 @@ internal static class SelectionBar
     // Below the point, or above it and what it belongs to at the bottom of the window.
     private static List<BarItem> Place(BarItem[] items, Point at, int above, Size view, float dpiScale)
     {
-        var width = items.Sum(i => Width(i.Command));
+        var width = items.Sum(Width);
         int height = (int)(Button * dpiScale), distance = (int)(Distance * dpiScale);
         var top = at.Y + distance + height <= view.Height ? at.Y + distance : at.Y - above - distance - height;
         var x = Math.Clamp(at.X - (width / 2), 1, Math.Max(1, view.Width - width - 1));
@@ -61,13 +68,18 @@ internal static class SelectionBar
         var placed = new List<BarItem>(items.Length);
         foreach (var item in items)
         {
-            placed.Add(item with { Bounds = new Rectangle(x, y, Width(item.Command), height) });
-            x += Width(item.Command);
+            placed.Add(item with { Bounds = new Rectangle(x, y, Width(item), height) });
+            x += Width(item);
         }
 
         return placed;
 
-        int Width(ViewCommand command) => (int)((Swatches.ColorOf(command) != null || command == ViewCommand.CustomColor ? Swatch : Button) * dpiScale);
+        int Width(BarItem item) => (int)(dpiScale * item.Command switch
+        {
+            ViewCommand.Thinner or ViewCommand.EditWidth or ViewCommand.Thicker => item.Bounds.Width,
+            >= ViewCommand.Color1 and <= ViewCommand.CustomColor => Swatch,
+            _ => Button,
+        });
     }
 }
 

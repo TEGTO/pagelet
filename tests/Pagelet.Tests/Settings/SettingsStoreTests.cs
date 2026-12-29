@@ -22,7 +22,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true, ShowSidebar = true, SidebarPanel = SidebarPanel.Thumbnails, SidebarWidth = 300.5f };
+        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true, ThemeBefore = Theme.Light, ShowSidebar = true, SidebarPanel = SidebarPanel.Thumbnails, SidebarWidth = 300.5f };
 
         SettingsStore.Save(_path, settings);
 
@@ -34,12 +34,12 @@ public sealed class SettingsStoreTests
     {
         var pen = new ToolStyle(0xFF123456, 4);
 
-        SettingsStore.Save(_path, new AppSettings { ShowAnnotateBar = true, WriteIntoPdf = false, DefaultZoom = DefaultZoom.FitWidth, SmoothScrolling = false, ViewMode = ViewMode.Overview, IsContinuous = false, ShowScrollBars = false, Author = "Ann", Tools = ToolStyles.Default.With(AnnotationKind.Pen, pen) });
+        SettingsStore.Save(_path, new AppSettings { ShowAnnotateBar = true, WriteIntoPdf = false, DefaultZoom = DefaultZoom.FitWidth, SmoothScrolling = false, ViewMode = ViewMode.Overview, IsContinuous = false, ShowScrollBars = false, ShowToolbar = false, RememberTabs = false, Author = "Ann", Tools = ToolStyles.Default.With(AnnotationKind.Pen, pen) });
 
         var loaded = SettingsStore.Load(_path).Settings;
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((loaded.ShowAnnotateBar, loaded.WriteIntoPdf, loaded.DefaultZoom, loaded.SmoothScrolling, loaded.ViewMode, loaded.IsContinuous, loaded.ShowScrollBars, loaded.Author), Is.EqualTo((true, false, DefaultZoom.FitWidth, false, ViewMode.Overview, false, false, "Ann")));
+            Assert.That((loaded.ShowAnnotateBar, loaded.WriteIntoPdf, loaded.DefaultZoom, loaded.SmoothScrolling, loaded.ViewMode, loaded.IsContinuous, loaded.ShowScrollBars, loaded.ShowToolbar, loaded.RememberTabs, loaded.Author), Is.EqualTo((true, false, DefaultZoom.FitWidth, false, ViewMode.Overview, false, false, false, false, "Ann")));
             Assert.That(loaded.Tools[AnnotationKind.Pen], Is.EqualTo(pen));
             Assert.That(loaded.Tools[AnnotationKind.Arrow], Is.EqualTo(ToolStyles.Default[AnnotationKind.Arrow]));
         }

@@ -4,8 +4,8 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
 
-// Hovered is what the mouse is over; a tab's close button also counts as its tab.
-internal sealed record TitleBarState(IReadOnlyList<string> Tabs, int Active, bool IsMaximized, ViewCommand? Hovered, int? HoveredTab);
+// HasBarBelow is whether the active tab goes over into a bar of its colour. Hovered is what the mouse is over; a tab's close button also counts as its tab.
+internal sealed record TitleBarState(IReadOnlyList<string> Tabs, int Active, bool IsMaximized, bool IsMinimal, bool HasBarBelow, ViewCommand? Hovered, int? HoveredTab);
 
 internal readonly record struct TabItem(Rectangle Bounds, Rectangle? Close);
 
@@ -26,9 +26,9 @@ internal static class TitleBar
     public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
 
     // Tabs get narrower instead of leaving the window.
-    public static IReadOnlyList<TabItem> Tabs(int width, float dpiScale, int count, int active)
+    public static IReadOnlyList<TabItem> Tabs(int width, float dpiScale, int count, int active, bool isMinimal = false)
     {
-        var free = width - ((NewTab + Grip + (CaptionButton * CaptionButtons)) * dpiScale);
+        var free = width - ((NewTab + Grip + (isMinimal ? NewTab : 0) + (CaptionButton * CaptionButtons)) * dpiScale);
         var tab = count == 0 ? 0 : (int)Math.Clamp(free / count, 1, MaxTab * dpiScale);
         int height = Height(dpiScale), side = (int)(CloseSide * dpiScale), inset = (height - side) / 2;
         return [.. Enumerable.Range(0, count).Select(i =>
@@ -39,13 +39,15 @@ internal static class TitleBar
         })];
     }
 
-    public static IReadOnlyList<BarItem> Buttons(int width, float dpiScale, int count, bool isMaximized)
+    public static IReadOnlyList<BarItem> Buttons(int width, float dpiScale, int count, bool isMaximized, bool isMinimal = false)
     {
         int height = Height(dpiScale), button = (int)(CaptionButton * dpiScale);
-        var left = Tabs(width, dpiScale, count, 0) is [.., var last] ? last.Bounds.Right : 0;
+        var left = Tabs(width, dpiScale, count, 0, isMinimal) is [.., var last] ? last.Bounds.Right : 0;
         return
         [
             new(ViewCommand.Open, new Rectangle(left, 0, (int)(NewTab * dpiScale), height), "Open (Ctrl+O)"),
+            // The only button for everything else while the bar is hidden: the options bring it back.
+            .. isMinimal ? [new BarItem(ViewCommand.Options, new Rectangle(width - (3 * button) - (int)(NewTab * dpiScale), 0, (int)(NewTab * dpiScale), height), "Options (Ctrl+comma)")] : Array.Empty<BarItem>(),
             new(ViewCommand.Minimize, new Rectangle(width - (3 * button), 0, button, height), "Minimize"),
             isMaximized
                 ? new(ViewCommand.Restore, new Rectangle(width - (2 * button), 0, button, height), "Restore")
@@ -59,19 +61,22 @@ internal static class TitleBar
         var width = frame.Size.Width;
         var bar = new Rectangle(0, 0, width, Height(dpiScale));
         frame.Fill(bar, palette.Canvas);
-        var tabs = Tabs(width, dpiScale, state.Tabs.Count, state.Active);
+        var line = Math.Max(1, (int)dpiScale);
+        frame.Fill(bar with { Y = bar.Bottom - line, Height = line }, palette.Line);
+
+        var tabs = Tabs(width, dpiScale, state.Tabs.Count, state.Active, state.IsMinimal);
         for (var i = 0; i < tabs.Count; i++)
         {
             DrawTab(tabs[i], i);
         }
 
-        foreach (var (command, bounds, _) in Buttons(width, dpiScale, state.Tabs.Count, state.IsMaximized))
+        foreach (var (command, bounds, _) in Buttons(width, dpiScale, state.Tabs.Count, state.IsMaximized, state.IsMinimal))
         {
             var isHovered = command == state.Hovered;
             var isClose = command == ViewCommand.CloseWindow;
             if (isHovered)
             {
-                frame.Fill(bounds, isClose ? Palette.CloseHover : palette.Hover);
+                frame.Fill(bounds, isClose ? Palette.CloseHover : palette.CanvasHover);
             }
 
             Icons.Draw(command, frame.Pixels(), width, bar, bounds, dpiScale, isHovered && isClose ? Palette.LightPaper : palette.Icon);
@@ -83,20 +88,17 @@ internal static class TitleBar
             var isHovered = index == state.HoveredTab;
             if (isActive || isHovered)
             {
-                frame.Fill(tab.Bounds, isActive ? palette.Bar : palette.Hover);
+                frame.Fill(tab.Bounds with { Height = tab.Bounds.Height - (isActive && state.HasBarBelow ? 0 : line) }, isActive ? palette.Bar : palette.CanvasHover);
             }
+
+            frame.Fill(tab.Bounds with { X = tab.Bounds.Right - line, Width = line }, palette.Line);
 
             var padding = Math.Min((int)(Padding * dpiScale), tab.Bounds.Width / 4);
             var title = Rectangle.FromLTRB(tab.Bounds.Left + padding, 0, tab.Close?.Left ?? tab.Bounds.Right, tab.Bounds.Bottom);
             text.Draw(frame.Dc, state.Tabs[index], title, isActive ? palette.Icon : palette.Muted, DRAW_TEXT_FORMAT.DT_LEFT);
             if (tab.Close is { } close && (isActive || isHovered))
             {
-                if (isHovered && state.Hovered == ViewCommand.CloseTab)
-                {
-                    frame.Fill(close, isActive ? palette.Hover : palette.Bar);
-                }
-
-                Icons.Draw(ViewCommand.CloseTab, frame.Pixels(), width, bar, close, dpiScale * 0.8f, palette.Muted);
+                Icons.Draw(ViewCommand.CloseTab, frame.Pixels(), width, bar, close, dpiScale * 0.8f, isHovered && state.Hovered == ViewCommand.CloseTab ? palette.Accent : palette.Muted);
             }
         }
     }

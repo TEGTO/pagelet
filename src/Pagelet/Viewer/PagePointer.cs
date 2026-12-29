@@ -15,7 +15,7 @@ internal enum PointerShape
     ResizeHeight,
     ResizeFalling,
     ResizeRising,
-    Cross,
+    Draw,
     Move,
 }
 
@@ -80,16 +80,11 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
             return _drag switch
             {
                 Drag.MovePage => PointerShape.ClosedHand,
-                Drag.Draw => PointerShape.Cross,
+                Drag.Draw => ShapeOf(Tool!),
                 Drag.MoveAnnotation => PointerShape.Move,
                 Drag.ResizeAnnotation => annotations.ShapeOf(_grip),
                 _ => PointerShape.Text,
             };
-        }
-
-        if (Tool != null)
-        {
-            return Tool.Kind.IsTextMarkup() ? PointerShape.Text : PointerShape.Cross;
         }
 
         if (annotations.GripAt(at, dpiScale) is { } grip)
@@ -97,12 +92,17 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
             return annotations.ShapeOf(grip);
         }
 
-        if (annotations.CanMove(annotations.At(at, dpiScale)))
+        if (annotations.IsOnBox(at, dpiScale))
         {
             return PointerShape.Move;
         }
 
-        if (text.LinkAt(at) != null)
+        if (Tool != null)
+        {
+            return ShapeOf(Tool);
+        }
+
+        if (annotations.NoteMarkAt(at, dpiScale) != null || annotations.CanMove(annotations.At(at, dpiScale)) || text.LinkAt(at) != null)
         {
             return PointerShape.Link;
         }
@@ -115,12 +115,6 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         _clicks = _clicks < 3 && time - _lastPress <= doubleClick && IsNear(at) ? _clicks + 1 : 1;
         (_lastPress, _start, _at, _startX, _startY, _moved) = (time, at, at, viewport.X, viewport.Y, false);
         (_pressedLink, _pressed) = (null, null);
-        if (Tool != null)
-        {
-            PressWithTool(Tool, at);
-            return;
-        }
-
         if (!extend && annotations.GripAt(at, dpiScale) is { } grip)
         {
             (_drag, _grip) = (Drag.ResizeAnnotation, grip);
@@ -128,13 +122,27 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
             return;
         }
 
+        if (!extend && annotations.IsOnBox(at, dpiScale))
+        {
+            BeginMove(annotations.Selected!, at);
+            return;
+        }
+
+        if (Tool != null)
+        {
+            _pressed = annotations.At(at, dpiScale);
+            _wasSelected = _pressed != null && annotations.Selected == _pressed;
+            annotations.Select(null);
+            PressWithTool(Tool, at);
+            return;
+        }
+
         (_pressedLink, _pressed) = extend ? (null, null) : (text.LinkAt(at), annotations.At(at, dpiScale));
         _wasSelected = _pressed != null && annotations.Selected == _pressed;
         annotations.Select(null);
-        if (annotations.CanMove(_pressed))
+        if (_pressed is { Kind: AnnotationKind.Note } && annotations.CanMove(_pressed)) // its icon is its box, and a click opens it
         {
-            _drag = Drag.MoveAnnotation;
-            annotations.BeginMove(_pressed!, at);
+            BeginMove(_pressed, at);
         }
         else if (extend && text.Selection != null)
         {
@@ -151,6 +159,18 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
             _drag = Drag.MovePage;
         }
     }
+
+    private static PointerShape ShapeOf(Tool tool) => tool.Kind.IsTextMarkup() || tool.Kind == AnnotationKind.TextBox ? PointerShape.Text : PointerShape.Draw;
+
+    private void BeginMove(Annotation annotation, Point at)
+    {
+        (_drag, _pressed) = (Drag.MoveAnnotation, annotation);
+        annotations.BeginMove(annotation, at);
+    }
+
+    // A click with these puts something there, even on top of others.
+    private bool IsClickMeantFor(Annotation annotation) =>
+        annotation.IsEditable && (Tool is not { Kind: AnnotationKind.Note or AnnotationKind.TextBox } || Tool.Kind == annotation.Kind);
 
     private void PressWithTool(Tool tool, Point at)
     {
@@ -208,6 +228,22 @@ internal sealed class PagePointer(Viewport viewport, TextLayer text, AnnotationL
         // A note lies on top of a link, but a marked link is still there to be followed.
         // A double click on marked text still selects the word.
         var isStill = IsDragging && !_moved;
+        if (isStill && _drag is Drag.Draw or Drag.SelectText && Tool != null && _pressed != null && IsClickMeantFor(_pressed))
+        {
+            var clicked = new PointerResult(null, _pressed, null, _wasSelected);
+            text.Deselect();
+            Cancel();
+            return clicked;
+        }
+
+        if (isStill && _drag == Drag.MoveAnnotation)
+        {
+            // Something else may lie inside the box.
+            var selected = annotations.Selected;
+            _pressed = annotations.At(_start, dpiScale) is { IsEditable: true } inside ? inside : _pressed;
+            _wasSelected = selected != null && selected == _pressed;
+        }
+
         var isClick = isStill && _clicks == 1;
         var annotation = _pressed is { IsMovable: true } ? isStill : isClick && _pressed is { IsEditable: true } && _pressedLink == null;
         var result = new PointerResult(isClick && !annotation ? _pressedLink : null, annotation ? _pressed : null, _drag == Drag.Draw ? annotations.FinishDraft() : null, _wasSelected);

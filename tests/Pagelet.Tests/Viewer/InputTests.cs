@@ -14,6 +14,8 @@ public sealed class InputTests
     [TestCase(0x72, false, true, ViewCommand.FindPrevious)]
     [TestCase('W', true, false, ViewCommand.CloseTab)]
     [TestCase(0x09, true, true, ViewCommand.PreviousTab)]
+    [TestCase('T', true, true, ViewCommand.ReopenTab)]
+    [TestCase('W', true, true, ViewCommand.CloseAllTabs)]
     [TestCase(0x7A, false, false, ViewCommand.FullScreen)]
     public void Find_KnownKey_ReturnsItsCommand(int key, bool ctrl, bool shift, object expected) =>
         Assert.That(KeyMap.Find(key, ctrl, shift), Is.EqualTo(expected));

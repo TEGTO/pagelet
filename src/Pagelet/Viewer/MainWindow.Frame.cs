@@ -11,6 +11,9 @@ namespace Pagelet.Viewer;
 internal sealed unsafe partial class MainWindow
 {
     private const int TopResizeZone = 4;
+    // At 96 dpi. Any smaller, and the toolbar loses most of its buttons and the options do not fit.
+    private const int MinWidth = 640;
+    private const int MinHeight = 480;
 
     private bool _isFullScreen;
     private WINDOW_STYLE _styleBefore;
@@ -33,6 +36,7 @@ internal sealed unsafe partial class MainWindow
     private nint? OnFrameMessage(uint msg, WPARAM wParam, LPARAM lParam) => msg switch
     {
         PInvoke.WM_NCCALCSIZE when wParam.Value != 0 => CalculateClient(wParam, lParam),
+        PInvoke.WM_GETMINMAXINFO => Done(() => ((MINMAXINFO*)lParam.Value)->ptMinTrackSize = new Point((int)(MinWidth * _dpiScale), (int)(MinHeight * _dpiScale))),
         PInvoke.WM_NCHITTEST => HitTest(lParam),
         PInvoke.WM_NCMOUSEMOVE => MouseMoveInFrame(ScreenPoint(lParam)),
         PInvoke.WM_NCMOUSELEAVE => Done(() => MouseLeave(fromFrame: true)),

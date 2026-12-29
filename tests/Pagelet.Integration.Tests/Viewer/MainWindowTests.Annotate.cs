@@ -206,11 +206,110 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Rectangle_NotSelected_DraggingItsEdgeLeavesItWhereItIs()
+    {
+        OpenArticle();
+        AddRectangle();
+        Drag(OnPage(0, 500, 500), OnPage(0, 500, 500));
+        var before = Notes.On(0)[0].Area;
+
+        Drag(OnPage(0, 300, 330), OnPage(0, 340, 340));
+        Pump();
+
+        Assert.That((Notes.On(0)[0].Area, Notes.Selected), Is.EqualTo((before, (Annotation?)null)));
+    }
+
+    [Test]
+    public void Rectangle_Selected_IsMovedFromAnywhereInItsBox()
+    {
+        OpenArticle();
+        AddRectangle();
+        var middle = OnPage(0, 350, 330);
+        var shape = ShapeAt(middle);
+
+        Drag(middle, OnPage(0, 390, 350));
+        PumpUntil(() => Notes.On(0)[0].Area.X > 330);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(shape, Is.EqualTo(PointerShape.Move));
+            Assert.That(Notes.On(0)[0].Area.Location.X, Is.EqualTo(340).Within(1.5));
+            Assert.That(Notes.On(0)[0].Area.Location.Y, Is.EqualTo(320).Within(1.5));
+        }
+    }
+
+    [Test]
+    public void Rectangle_JustDrawnWithTheToolStillInHand_CanBeResizedAndMoved()
+    {
+        OpenArticle();
+        Key('R');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 360));
+        PumpUntil(() => Notes.Selected != null);
+
+        var corner = new Size(3, 3);
+        Drag(OnPage(0, 400, 360) + corner, OnPage(0, 450, 420) + corner);
+        PumpUntil(() => Notes.On(0)[0].Area.Width > 120);
+        Drag(OnPage(0, 350, 330), OnPage(0, 370, 330));
+        PumpUntil(() => Notes.On(0)[0].Area.X > 310);
+
+        Assert.That((Notes.On(0).Length, _window.ActiveTool), Is.EqualTo((1, AnnotationKind.Rectangle)));
+    }
+
+    [Test]
+    public void Pen_ClickOnAStroke_SelectsItAndDraggingItsBoxMovesIt()
+    {
+        OpenArticle();
+        Key('P');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
+        WaitForNotes(1);
+        var afterDrawing = Notes.Selected;
+
+        Drag(OnPage(0, 350, 325), OnPage(0, 350, 325));
+        var selected = Notes.Selected;
+        Drag(OnPage(0, 380, 310), OnPage(0, 380, 350));
+        PumpUntil(() => Notes.On(0)[0].Area.Y > 320);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(afterDrawing, Is.Null);
+            Assert.That(selected?.Kind, Is.EqualTo(AnnotationKind.Pen));
+            Assert.That(Notes.On(0), Has.Length.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void Pen_StrokeAcrossAnother_DrawsInsteadOfMoving()
+    {
+        OpenArticle();
+        Key('P');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
+        WaitForNotes(1);
+
+        Drag(OnPage(0, 350, 325), OnPage(0, 350, 400));
+
+        Assert.That(() => WaitForNotes(2), Throws.Nothing);
+    }
+
+    [Test]
+    public void Color_WithAToolAndASelection_ChangesTheSelectedOne()
+    {
+        OpenArticle();
+        Key('R');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 360));
+        PumpUntil(() => Notes.Selected != null);
+
+        Click(ViewCommand.Color3);
+        PumpUntil(() => Notes.On(0)[0].Color == ToolStyles.Colors[2]);
+
+        Assert.That(_saved!.Tools[AnnotationKind.Rectangle].Color, Is.EqualTo(ToolStyles.Colors[2]));
+    }
+
+    [Test]
     public void Arrow_WidthChosen_IsUsedAndRemembered()
     {
         OpenArticle();
         Key('A');
-        Click(ViewCommand.Thick);
+        EnterWidth("4");
 
         Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
         Drag(OnPage(0, 300, 400), OnPage(0, 300, 400));
@@ -221,6 +320,133 @@ public sealed partial class MainWindowTests
             Assert.That(Notes.On(0)[0].Width, Is.EqualTo(4));
             Assert.That(_saved!.Tools[AnnotationKind.Arrow].Width, Is.EqualTo(4));
         }
+    }
+
+    [Test]
+    public void Width_OfTheSelectedArrow_ChangesWhenTheFieldIsLeft()
+    {
+        OpenArticle();
+        Key('A');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
+        PumpUntil(() => Notes.Selected != null);
+
+        Click(ViewCommand.EditWidth);
+        Type("7,5");
+        Drag(OnPage(0, 500, 600), OnPage(0, 500, 600));
+        PumpUntil(() => Notes.On(0)[0].Width > 7);
+
+        Assert.That((Notes.On(0)[0].Width, _saved!.Tools[AnnotationKind.Arrow].Width), Is.EqualTo((7.5f, 7.5f)));
+    }
+
+    [Test]
+    public void TextBox_LargerTextChosen_GrowsAndIsUsedForTheNextOne()
+    {
+        OpenArticle();
+        Key('T');
+        Drag(OnPage(0, 300, 300), OnPage(0, 420, 320));
+        Type("some words to wrap");
+        Key((int)VkEscape);
+        PumpUntil(() => Notes.Selected != null);
+        var first = Notes.On(0)[0];
+
+        EnterWidth("30");
+        PumpUntil(() => Notes.On(0)[0].Width > 20);
+        var changed = Notes.On(0)[0];
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((first.Width, changed.Width), Is.EqualTo((12f, 30f)));
+            Assert.That(changed.Area.Height, Is.GreaterThan(first.Area.Height * 2));
+            Assert.That(_saved!.Tools[AnnotationKind.TextBox].Width, Is.EqualTo(30));
+        }
+    }
+
+    [Test]
+    public void Note_Cross_KeepsTheTextAndDoesNotReachThePage()
+    {
+        OpenArticle();
+        Key('N');
+        Drag(OnPage(0, 300, 300), OnPage(0, 300, 300));
+        Type("Kept");
+        Click(ViewCommand.CloseNote);
+        WaitForNotes(1);
+        Pump();
+
+        Assert.That((Notes.On(0).Length, Notes.On(0)[0].Text, _window.BarItems.Any(i => i.Command == ViewCommand.CloseNote)), Is.EqualTo((1, "Kept", false)));
+    }
+
+    [Test]
+    public void Highlight_WithANote_ShowsAMarkThatOpensIt()
+    {
+        OpenArticle();
+        SelectWord();
+        Key('N');
+        Type("Why?");
+        Click(ViewCommand.CloseNote);
+        WaitForNotes(1);
+        SendMessageW(_window.Handle, WmMouseMove, 0, At(OnPage(0, 500, 600)));
+        var end = Notes.On(0)[0].Lines[^1][1];
+        var mark = OnPage(0, end.X, Notes.On(0)[0].Lines[^1][0].Y) + new Size(2, -2);
+        var shape = ShapeAt(mark);
+
+        Drag(mark, mark);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(shape, Is.EqualTo(PointerShape.Link));
+            Assert.That(_window.BarItems.Select(i => i.Command), Has.Some.EqualTo(ViewCommand.CloseNote));
+        }
+    }
+
+    [TestCase(nameof(AnnotationKind.Arrow), 2f, 3f, 1f)]
+    [TestCase(nameof(AnnotationKind.Arrow), 1f, 2f, 0.75f)]
+    [TestCase(nameof(AnnotationKind.Arrow), 0.75f, 1f, 0.5f)]
+    [TestCase(nameof(AnnotationKind.Arrow), 7.5f, 8f, 7f)]
+    [TestCase(nameof(AnnotationKind.TextBox), 12f, 13f, 11f)]
+    public void StepPoints_UpAndDown_GoesToTheNextRoundNumber(string kind, float from, float up, float down) =>
+        Assert.That((MainWindow.StepPoints(from, Enum.Parse<AnnotationKind>(kind), up: true), MainWindow.StepPoints(from, Enum.Parse<AnnotationKind>(kind), up: false)), Is.EqualTo((up, down)));
+
+    [Test]
+    public void Width_ButtonsClickedQuickly_CountEveryClickAndStopAtTheLimit()
+    {
+        OpenArticle();
+        Key('A');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 350));
+        PumpUntil(() => Notes.Selected != null);
+
+        Click(ViewCommand.Thicker);
+        Click(ViewCommand.Thicker);
+        Click(ViewCommand.Thicker);
+        PumpUntil(() => !Notes.IsWaiting);
+        var thick = Notes.On(0)[0].Width;
+        EnterWidth("900");
+        PumpUntil(() => !Notes.IsWaiting);
+        Click(ViewCommand.Thicker);
+        PumpUntil(() => !Notes.IsWaiting);
+
+        Assert.That((thick, Notes.On(0)[0].Width), Is.EqualTo((5f, 100f)));
+    }
+
+    [TestCase("3", 3f)]
+    [TestCase(" 2,5 pt", 2.5f)]
+    [TestCase("900", 900f)]
+    [TestCase("0", null)]
+    [TestCase("wide", null)]
+    public void ParsePoints_WhatIsTyped_IsRead(string text, float? points) =>
+        Assert.That(MainWindow.ParsePoints(text), Is.EqualTo(points));
+
+    [Test]
+    public void FilledRectangle_Drawn_IsSelectedAndMovesWhenDraggedInside()
+    {
+        OpenArticle();
+        Key('F');
+        Drag(OnPage(0, 300, 300), OnPage(0, 400, 360));
+        PumpUntil(() => Notes.Selected != null);
+
+        Drag(OnPage(0, 350, 330), OnPage(0, 370, 330));
+        PumpUntil(() => Notes.On(0)[0].Area.X > 310);
+
+        Assert.That(Notes.On(0).Select(n => n.Kind), Is.EqualTo([AnnotationKind.FilledRectangle]));
     }
 
     [Test]
@@ -483,6 +709,13 @@ public sealed partial class MainWindowTests
         WaitForNotes(1);
         Key((int)VkEscape);
         PumpUntil(() => _window.View!.IsSettled);
+    }
+
+    private void EnterWidth(string points)
+    {
+        Click(ViewCommand.EditWidth);
+        Type(points);
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
     }
 
     private void WaitForNotes(int count) => PumpUntil(() => Notes.On(0).Length == count && _window.View!.IsSettled && Notes.Draft == null);

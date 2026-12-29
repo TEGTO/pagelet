@@ -39,7 +39,8 @@ static enum pdf_annot_type type_of(fz_context *ctx, int kind)
     case PGL_SQUIGGLY: return PDF_ANNOT_SQUIGGLY;
     case PGL_PEN: return PDF_ANNOT_INK;
     case PGL_TEXT_BOX: return PDF_ANNOT_FREE_TEXT;
-    case PGL_RECTANGLE: return PDF_ANNOT_SQUARE;
+    case PGL_RECTANGLE:
+    case PGL_FILLED_RECTANGLE: return PDF_ANNOT_SQUARE;
     case PGL_ARROW: return PDF_ANNOT_LINE;
     default: fz_throw(ctx, FZ_ERROR_ARGUMENT, "unknown kind of annotation");
     }
@@ -65,6 +66,15 @@ static int packed_color(int n, const float *color)
     return ((int)(fz_clamp(r, 0, 1) * 255 + 0.5f) << 16) | ((int)(fz_clamp(g, 0, 1) * 255 + 0.5f) << 8) | (int)(fz_clamp(b, 0, 1) * 255 + 0.5f);
 }
 
+static int is_filled_square(fz_context *ctx, pdf_annot *annot)
+{
+    float color[4];
+    int n = 0;
+    if (pdf_annot_type(ctx, annot) == PDF_ANNOT_SQUARE)
+        pdf_annot_interior_color(ctx, annot, &n, color);
+    return n > 0;
+}
+
 static int read_color(fz_context *ctx, pdf_annot *annot)
 {
     float color[4] = { 0 };
@@ -75,6 +85,8 @@ static int read_color(fz_context *ctx, pdf_annot *annot)
         float size;
         pdf_annot_default_appearance(ctx, annot, &font, &size, &n, color);
     }
+    else if (is_filled_square(ctx, annot))
+        pdf_annot_interior_color(ctx, annot, &n, color);
     else
         pdf_annot_color(ctx, annot, &n, color);
     return packed_color(n, color);
@@ -103,8 +115,41 @@ static void write_color(fz_context *ctx, pdf_annot *annot, int packed)
         break;
     default:
         pdf_set_annot_color(ctx, annot, 3, color);
+        if (is_filled_square(ctx, annot))
+            pdf_set_annot_interior_color(ctx, annot, 3, color);
         break;
     }
+}
+
+// The size of the text in a text box, where other programs may leave it to us.
+static float font_size(fz_context *ctx, pdf_annot *annot)
+{
+    const char *font;
+    float size, color[4];
+    int n;
+    pdf_annot_default_appearance(ctx, annot, &font, &size, &n, color);
+    return size > 0 ? size : TEXT_BOX_FONT_SIZE;
+}
+
+static float read_width(fz_context *ctx, pdf_annot *annot)
+{
+    if (pdf_annot_type(ctx, annot) == PDF_ANNOT_FREE_TEXT)
+        return font_size(ctx, annot);
+    return pdf_annot_has_border(ctx, annot) ? pdf_annot_border_width(ctx, annot) : 0;
+}
+
+static void write_width(fz_context *ctx, pdf_annot *annot, float width)
+{
+    if (pdf_annot_type(ctx, annot) == PDF_ANNOT_FREE_TEXT)
+    {
+        const char *font;
+        float size, color[4];
+        int n;
+        pdf_annot_default_appearance(ctx, annot, &font, &size, &n, color);
+        pdf_set_annot_default_appearance(ctx, annot, font, width, n, color);
+    }
+    else
+        pdf_set_annot_border_width(ctx, annot, width);
 }
 
 static void append_point(fz_context *ctx, fz_buffer *text, fz_point point)
@@ -180,12 +225,14 @@ static void append_annotation(fz_context *ctx, fz_buffer *text, pdf_annot *annot
     fz_rect area;
     if (flags & (PDF_ANNOT_IS_HIDDEN | PDF_ANNOT_IS_NO_VIEW))
         return;
+    if (is_filled_square(ctx, annot))
+        kind = PGL_FILLED_RECTANGLE;
 
     // One written straight into the page's list has no number to find it by again.
     if (id == 0 || (flags & (PDF_ANNOT_IS_READ_ONLY | PDF_ANNOT_IS_LOCKED)))
         kind = PGL_OTHER;
-    area = kind == PGL_TEXT_BOX || kind == PGL_RECTANGLE ? pdf_annot_rect(ctx, annot) : pdf_bound_annot(ctx, annot);
-    fz_append_printf(ctx, text, "%d %d %d %g", id, kind, read_color(ctx, annot), pdf_annot_has_border(ctx, annot) ? pdf_annot_border_width(ctx, annot) : 0);
+    area = kind == PGL_TEXT_BOX || kind == PGL_RECTANGLE || kind == PGL_FILLED_RECTANGLE ? pdf_annot_rect(ctx, annot) : pdf_bound_annot(ctx, annot);
+    fz_append_printf(ctx, text, "%d %d %d %g", id, kind, read_color(ctx, annot), read_width(ctx, annot));
     append_point(ctx, text, fz_make_point(area.x0, area.y0));
     append_point(ctx, text, fz_make_point(area.x1, area.y1));
     if (kind == PGL_OTHER)
@@ -245,6 +292,44 @@ static void write_quads(fz_context *ctx, pdf_annot *annot, const float *points, 
         pdf_add_annot_quad_point(ctx, annot, fz_quad_from_rect(fz_make_rect(points[0], points[1], points[2], points[3])));
 }
 
+// MuPDF draws pen strokes with round ends but lines with flat ones, which look cut off on a thick arrow.
+static void round_ends(fz_context *ctx, pdf_annot *annot)
+{
+    static const char round[] = "1 J 1 j\n";
+    pdf_obj *drawing = pdf_annot_ap(ctx, annot);
+    fz_buffer *before = NULL, *after = NULL;
+    if (!drawing)
+        return;
+
+    fz_var(before);
+    fz_var(after);
+    fz_try(ctx)
+    {
+        before = pdf_load_stream(ctx, drawing);
+        if (before->len < sizeof round - 1 || memcmp(before->data, round, sizeof round - 1) != 0)
+        {
+            after = fz_new_buffer(ctx, before->len + sizeof round);
+            fz_append_string(ctx, after, round);
+            fz_append_buffer(ctx, after, before);
+            pdf_update_stream(ctx, pdf_get_bound_document(ctx, drawing), drawing, after, 0);
+        }
+    }
+    fz_always(ctx)
+    {
+        fz_drop_buffer(ctx, before);
+        fz_drop_buffer(ctx, after);
+    }
+    fz_catch(ctx)
+        fz_rethrow(ctx);
+}
+
+static void update(fz_context *ctx, pdf_annot *annot)
+{
+    pdf_update_annot(ctx, annot);
+    if (pdf_annot_type(ctx, annot) == PDF_ANNOT_LINE)
+        round_ends(ctx, annot);
+}
+
 static void fill(fz_context *ctx, pdf_annot *annot, const pgl_annotation *values, const float *points, const char *text)
 {
     fz_rect box = values->point_count > 1 ? fz_make_rect(points[0], points[1], points[2], points[3]) : fz_empty_rect;
@@ -262,21 +347,28 @@ static void fill(fz_context *ctx, pdf_annot *annot, const pgl_annotation *values
         break;
     case PGL_TEXT_BOX:
         pdf_set_annot_rect(ctx, annot, box);
-        pdf_set_annot_default_appearance(ctx, annot, "Helv", TEXT_BOX_FONT_SIZE, 0, NULL);
+        pdf_set_annot_default_appearance(ctx, annot, "Helv", values->width > 0 ? values->width : TEXT_BOX_FONT_SIZE, 0, NULL);
         break;
     case PGL_RECTANGLE:
         pdf_set_annot_rect(ctx, annot, box);
         break;
+    case PGL_FILLED_RECTANGLE:
+    {
+        static const float black[3] = { 0 };
+        pdf_set_annot_rect(ctx, annot, box);
+        pdf_set_annot_interior_color(ctx, annot, 3, black); // makes it a filled one, which write_color then colours
+        break;
+    }
     case PGL_ARROW:
         pdf_set_annot_line(ctx, annot, fz_make_point(points[0], points[1]), fz_make_point(points[2], points[3]));
-        pdf_set_annot_line_end_style(ctx, annot, PDF_ANNOT_LE_CLOSED_ARROW);
+        pdf_set_annot_line_end_style(ctx, annot, PDF_ANNOT_LE_OPEN_ARROW);
         break;
     default:
         write_quads(ctx, annot, points, values->point_count);
         break;
     }
 
-    if (values->kind == PGL_PEN || values->kind == PGL_RECTANGLE || values->kind == PGL_ARROW)
+    if (values->kind == PGL_PEN || values->kind == PGL_RECTANGLE || values->kind == PGL_FILLED_RECTANGLE || values->kind == PGL_ARROW)
         pdf_set_annot_border_width(ctx, annot, values->width);
     write_color(ctx, annot, values->color);
     if (*text)
@@ -301,7 +393,7 @@ pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annota
         fill(ctx, annot, values, points, text);
         if (*author)
             pdf_set_annot_author(ctx, annot, author);
-        pdf_update_annot(ctx, annot);
+        update(ctx, annot);
     }
     fz_always(ctx)
     {
@@ -316,6 +408,7 @@ pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annota
 typedef struct
 {
     int color;         // -1: unchanged
+    float width;       // 0: unchanged
     const char *text;  // NULL: unchanged
     const float *area; // NULL: unchanged
     float dx, dy;
@@ -438,13 +531,15 @@ static pgl_status apply(pgl_document *document, int page, int id, const change *
         {
             if (values->color >= 0)
                 write_color(ctx, annot, values->color);
+            if (values->width > 0)
+                write_width(ctx, annot, values->width);
             if (values->text)
                 pdf_set_annot_contents(ctx, annot, values->text);
             if (values->area)
                 resize(ctx, annot, values->area);
             if (values->dx != 0 || values->dy != 0)
                 move(ctx, annot, values->dx, values->dy);
-            pdf_update_annot(ctx, annot);
+            update(ctx, annot);
         }
     }
     fz_always(ctx)
@@ -454,10 +549,11 @@ static pgl_status apply(pgl_document *document, int page, int id, const change *
     return PGL_OK;
 }
 
-pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, const char *text, const float *area)
+pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, float width, const char *text, const float *area)
 {
     change values = { 0 };
     values.color = color;
+    values.width = width;
     values.text = text;
     values.area = area;
     return apply(document, page, id, &values);

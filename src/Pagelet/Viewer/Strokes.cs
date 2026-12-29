@@ -1,11 +1,59 @@
+using System.Buffers;
 using System.Drawing;
 
 namespace Pagelet.Viewer;
 
-// Anti-aliased polylines for the icons, without GDI+ or Direct2D: each pixel blends by its distance to the nearest segment.
+// Anti-aliased polylines without GDI+ or Direct2D: each pixel blends once, by its distance to the nearest segment.
 internal static class Strokes
 {
     public static void Draw(Span<uint> pixels, int stride, Rectangle clip, ReadOnlySpan<PointF> points, float width, uint color)
+    {
+        var box = Around(points, width, clip);
+        if (box.Width <= 0 || box.Height <= 0)
+        {
+            return;
+        }
+
+        // Gathered first: neighbouring segments overlap, and blending their soft edges one after another would make them hard.
+        var rented = ArrayPool<byte>.Shared.Rent(box.Width * box.Height);
+        var covered = rented.AsSpan(0, box.Width * box.Height);
+        covered.Clear();
+        for (var i = 1; i < points.Length; i++)
+        {
+            Cover(covered, box, points.Slice(i - 1, 2), width);
+        }
+
+        for (var y = 0; y < box.Height; y++)
+        {
+            var row = pixels.Slice(((box.Top + y) * stride) + box.Left, box.Width);
+            for (var x = 0; x < row.Length; x++)
+            {
+                if (covered[(y * box.Width) + x] is > 0 and var alpha)
+                {
+                    row[x] = Mix(row[x], color, alpha);
+                }
+            }
+        }
+
+        ArrayPool<byte>.Shared.Return(rented);
+    }
+
+    // Only looks at the pixels near the segment, however long the whole line is.
+    private static void Cover(Span<byte> covered, Rectangle box, ReadOnlySpan<PointF> segment, float width)
+    {
+        var near = Around(segment, width, box);
+        for (var y = near.Top; y < near.Bottom; y++)
+        {
+            for (var x = near.Left; x < near.Right; x++)
+            {
+                var alpha = (byte)(Math.Clamp((width / 2) + 0.5f - Distance(segment[0], segment[1], x + 0.5f, y + 0.5f), 0, 1) * 255);
+                ref var pixel = ref covered[((y - box.Top) * box.Width) + x - box.Left];
+                pixel = Math.Max(pixel, alpha);
+            }
+        }
+    }
+
+    private static Rectangle Around(ReadOnlySpan<PointF> points, float width, Rectangle clip)
     {
         float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
         foreach (var p in points)
@@ -15,20 +63,8 @@ internal static class Strokes
         }
 
         var reach = (width / 2) + 1;
-        var box = Rectangle.Intersect(clip, Rectangle.FromLTRB(
+        return Rectangle.Intersect(clip, Rectangle.FromLTRB(
             (int)MathF.Floor(left - reach), (int)MathF.Floor(top - reach), (int)MathF.Ceiling(right + reach), (int)MathF.Ceiling(bottom + reach)));
-        for (var y = box.Top; y < box.Bottom; y++)
-        {
-            for (var x = box.Left; x < box.Right; x++)
-            {
-                var coverage = Math.Clamp((width / 2) + 0.5f - Distance(points, x + 0.5f, y + 0.5f), 0, 1);
-                if (coverage > 0)
-                {
-                    ref var pixel = ref pixels[(y * stride) + x];
-                    pixel = Mix(pixel, color, (int)(coverage * 255));
-                }
-            }
-        }
     }
 
     public static uint Mix(uint under, uint over, int alpha) => 0xFF000000
@@ -39,19 +75,12 @@ internal static class Strokes
     private static uint Channel(uint under, uint over, int alpha, int shift) =>
         (uint)((((int)(under >> shift) & 0xFF) * (255 - alpha)) + (((int)(over >> shift) & 0xFF) * alpha) + 127) / 255;
 
-    private static float Distance(ReadOnlySpan<PointF> points, float x, float y)
+    private static float Distance(PointF a, PointF b, float x, float y)
     {
-        var nearest = float.MaxValue;
-        for (var i = 1; i < points.Length; i++)
-        {
-            var (a, b) = (points[i - 1], points[i]);
-            float vx = b.X - a.X, vy = b.Y - a.Y;
-            var lengthSquared = (vx * vx) + (vy * vy);
-            var t = lengthSquared < 1e-6f ? 0 : Math.Clamp((((x - a.X) * vx) + ((y - a.Y) * vy)) / lengthSquared, 0, 1);
-            float ex = x - a.X - (t * vx), ey = y - a.Y - (t * vy);
-            nearest = MathF.Min(nearest, (ex * ex) + (ey * ey));
-        }
-
-        return MathF.Sqrt(nearest);
+        float vx = b.X - a.X, vy = b.Y - a.Y;
+        var lengthSquared = (vx * vx) + (vy * vy);
+        var t = lengthSquared < 1e-6f ? 0 : Math.Clamp((((x - a.X) * vx) + ((y - a.Y) * vy)) / lengthSquared, 0, 1);
+        float ex = x - a.X - (t * vx), ey = y - a.Y - (t * vy);
+        return MathF.Sqrt((ex * ex) + (ey * ey));
     }
 }

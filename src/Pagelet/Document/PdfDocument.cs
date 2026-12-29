@@ -253,11 +253,11 @@ internal sealed unsafe class PdfDocument : IDisposable
     }
 
     // Null leaves a value as it is. The area is what Grip.Box gives.
-    public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null)
+    public void Change(Annotation annotation, uint? color = null, string? text = null, RectangleF? area = null, float? width = null)
     {
         var box = area ?? default;
         var corners = stackalloc float[] { box.Left, box.Top, box.Right, box.Bottom };
-        Check(MuPdf.ChangeAnnotation(_handle, annotation.Page, annotation.Id, color is { } value ? (int)(value & 0xFFFFFF) : -1, text, area == null ? null : corners));
+        Check(MuPdf.ChangeAnnotation(_handle, annotation.Page, annotation.Id, color is { } value ? (int)(value & 0xFFFFFF) : -1, width ?? 0, text, area == null ? null : corners));
     }
 
     public void Move(Annotation annotation, SizeF distance) => Check(MuPdf.MoveAnnotation(_handle, annotation.Page, annotation.Id, distance.Width, distance.Height));

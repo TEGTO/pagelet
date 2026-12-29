@@ -16,13 +16,15 @@ internal enum AnnotationKind
     Rectangle = 7,
     Arrow = 8,
     Squiggly = 9,
+    FilledRectangle = 10,
 }
 
 internal static class AnnotationKinds
 {
     public static bool IsTextMarkup(this AnnotationKind kind) => kind is AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.StrikeOut or AnnotationKind.Squiggly;
 
-    public static bool HasWidth(this AnnotationKind kind) => kind is AnnotationKind.Pen or AnnotationKind.Rectangle or AnnotationKind.Arrow;
+    // Of the line, or for a text box the size of its text.
+    public static bool HasWidth(this AnnotationKind kind) => kind is AnnotationKind.Pen or AnnotationKind.Rectangle or AnnotationKind.Arrow or AnnotationKind.TextBox;
 
     public static string Name(this AnnotationKind kind) => kind switch
     {
@@ -34,6 +36,7 @@ internal static class AnnotationKinds
         AnnotationKind.Pen => "Drawing",
         AnnotationKind.TextBox => "Text box",
         AnnotationKind.Rectangle => "Rectangle",
+        AnnotationKind.FilledRectangle => "Filled rectangle",
         AnnotationKind.Arrow => "Arrow",
         _ => "Annotation",
     };

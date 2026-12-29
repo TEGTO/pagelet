@@ -38,6 +38,26 @@ public sealed class ContentsTreeTests
         }
     }
 
+    [Test]
+    public void SetOpen_WholeTreeOrOneSection_ReachesEveryLevel()
+    {
+        _tree.SetOpen(false);
+        var closed = Titles();
+        _tree.SetOpen(true, row: 1);
+        var section = Titles();
+        _tree.SetOpen(false, row: 1);
+        var sectionClosed = Titles();
+        _tree.SetOpen(true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(closed, Is.EqualTo(["One", "Two", "Web"]));
+            Assert.That(section, Is.EqualTo(["One", "Two", "Two.One", "Two.One.One", "Web"]));
+            Assert.That(sectionClosed, Is.EqualTo(closed));
+            Assert.That(Titles(), Is.EqualTo(["One", "One.One", "Two", "Two.One", "Two.One.One", "Web"]));
+        }
+    }
+
     [TestCase(0, 0, "One")]
     [TestCase(1, 100, "One")]
     [TestCase(1, 399.5f, "One.One")]

@@ -28,6 +28,15 @@ internal sealed class ContentsTree
         ListRows();
     }
 
+    // An entry with everything below it, or without a row the whole tree.
+    public void SetOpen(bool isOpen, int? row = null)
+    {
+        var first = row is { } at ? _rows[at] : 0;
+        var next = row == null ? -1 : Array.FindIndex(_entries, first + 1, e => e.Level <= _entries[first].Level);
+        Array.Fill(_open, isOpen, first, (next < 0 ? _entries.Length : next) - first);
+        ListRows();
+    }
+
     // The row of the section a point of the document belongs to, or of the closed parent hiding it.
     public int? RowAt(int page, float y) => IndexAt(_entries, page, y) is >= 0 and var current ? _rows.FindLastIndex(r => r <= current) : null;
 

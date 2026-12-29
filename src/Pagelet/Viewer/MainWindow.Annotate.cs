@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Native;
@@ -12,14 +13,13 @@ namespace Pagelet.Viewer;
 // Tools, the selected annotation, the editor for annotation texts, and saving.
 internal sealed unsafe partial class MainWindow
 {
-    private const float TextBoxFontSize = 12;
     private const float TextBoxLine = 1.2f;
     private const float TextBoxPadding = 4;
     private const float NewTextBoxWidth = 200;
     private const float SmallestShape = 3;
-    private const int EditorWidth = 260;
-    private const int EditorHeight = 110;
-    private const int BubbleWidth = 300;
+    private const float LeastTextSize = 4;
+    private const float LeastLineWidth = 0.25f;
+    private const float MostPoints = 100;
     private const int NoticeHeight = 30;
 
     // Closed once the worker has answered. True after a save, false while an edit is still on its way.
@@ -28,25 +28,44 @@ internal sealed unsafe partial class MainWindow
     private Tool? _tool;
     private TextEditing? _editing;
 
-    // The text of an annotation being typed. Area is that of the annotation.
-    private sealed record TextEditing(InlineEdit Editor, TextPainter Font, DocumentView View, int Page, RectangleF Area, bool IsTextBox, Action<string> Accept);
+    // The text of an annotation being typed. Area is that of the annotation. Without a note it is a text box.
+    private sealed record TextEditing(InlineEdit Editor, TextPainter Font, DocumentView View, int Page, RectangleF Area, NoteLook? Note, Action<string> Accept);
+
+    private sealed record NoteLook(uint Color, string Author);
 
     // For tests, like View.
     public AnnotationKind? ActiveTool => _tool?.Kind;
 
-    private bool ShowsAnnotateBar => _view != null && (_tool != null || (_settings.ShowAnnotateBar && !_isFullScreen));
+    private bool ShowsAnnotateBar => _view != null && (_tool != null || (_settings.ShowAnnotateBar && ShowsBar));
 
     private Rectangle AnnotateRow => new(0, Bar.Bottom, ClientSize.Width, ShowsAnnotateBar ? AnnotateBar.Height(_dpiScale) : 0);
 
     private AnnotationKind? StyledKind => _tool?.Kind ?? (_view?.Annotations.Selected is { IsEditable: true } selected ? selected.Kind : null);
+
+    private StyledWidth? StyledWidth
+    {
+        get
+        {
+            if (_view?.Annotations.Selected is { IsEditable: true } selected && selected.Kind.HasWidth())
+            {
+                return new StyledWidth(selected.Kind, selected.Width);
+            }
+
+            return _tool?.Kind.HasWidth() == true ? new StyledWidth(_tool.Kind, _tool.Style.Width) : null;
+        }
+    }
+
+    private string Author => _settings.Author.Length > 0 ? _settings.Author : Account.Name;
+
+    private IReadOnlyList<BarItem> EditorItems => _editing is { Note: not null } ? [new(ViewCommand.CloseNote, NoteCard.Close(EditorFrame(_editing), _dpiScale), "Close (Ctrl+Enter)")] : [];
 
     private AnnotateBarState AnnotateState
     {
         get
         {
             var annotations = _view!.Annotations;
-            var style = _tool?.Style ?? (annotations.Selected is { } selected ? new ToolStyle(selected.Color, selected.Width) : default);
-            return new AnnotateBarState(_tool?.Kind, StyledKind != null, style, annotations.CanUndo, annotations.CanRedo, annotations.CanSave, _hover.OnSelectionBar ? null : _hover.Command);
+            var color = annotations.Selected is { IsEditable: true } selected ? selected.Color : _tool?.Style.Color ?? 0;
+            return new AnnotateBarState(_tool?.Kind, StyledKind != null, color, StyledWidth, annotations.CanUndo, annotations.CanRedo, annotations.HasChanges, annotations.CanSave, _hover.OnSelectionBar ? null : _hover.Command);
         }
     }
 
@@ -68,7 +87,7 @@ internal sealed unsafe partial class MainWindow
             else if (view.Annotations is { Obstacle: null, Selected: { IsEditable: true } selected } && view.Viewport.ToScreen(selected.Page, selected.Area) is var box
                 && box.IntersectsWith(new Rectangle(Point.Empty, PageArea().Size)))
             {
-                items = SelectionBar.AnnotationItems(box, PageArea().Size, _dpiScale);
+                items = SelectionBar.AnnotationItems(box, PageArea().Size, _dpiScale, ShowsAnnotateBar ? null : StyledWidth?.Kind);
             }
 
             var origin = PageArea().Location;
@@ -105,23 +124,33 @@ internal sealed unsafe partial class MainWindow
 
         if (Swatches.ColorOf(command) is { } color)
         {
-            SetStyle(view, s => s with { Color = color });
-            return true;
-        }
-
-        if (Swatches.WidthOf(command) is { } width)
-        {
-            SetStyle(view, s => s with { Width = width });
+            SetColor(view, color);
             return true;
         }
 
         var selected = view.Annotations is { Obstacle: null, Selected: { IsEditable: true } annotation } ? annotation : null;
         switch (command)
         {
-            case ViewCommand.CustomColor:
-                if (StyledKind != null && _actions.PickColor(Handle, AnnotateState.Style.Color) is { } picked)
+            case ViewCommand.EditWidth:
+                if (StyledWidth is { } styled)
                 {
-                    SetStyle(view, s => s with { Color = picked });
+                    Edit(command, styled.Points.ToString("0.##", CultureInfo.InvariantCulture), text => SetWidth(view, ParsePoints(text)), acceptsOnLeaving: true);
+                }
+
+                return true;
+            case ViewCommand.Thinner or ViewCommand.Thicker:
+                if (StyledWidth is { } now)
+                {
+                    // With quick clicks the selected annotation does not have the last width yet.
+                    var points = view.Annotations.IsWaiting ? _settings.Tools[now.Kind].Width : now.Points;
+                    SetWidth(view, StepPoints(points, now.Kind, up: command == ViewCommand.Thicker));
+                }
+
+                return true;
+            case ViewCommand.CustomColor:
+                if (StyledKind != null && _actions.PickColor(Handle, AnnotateState.Color) is { } picked)
+                {
+                    SetColor(view, picked);
                 }
 
                 return true;
@@ -134,6 +163,9 @@ internal sealed unsafe partial class MainWindow
                 return true;
             case ViewCommand.Undo or ViewCommand.Redo:
                 view.Annotations.Undo(redo: command == ViewCommand.Redo);
+                return true;
+            case ViewCommand.DiscardChanges:
+                view.Annotations.Discard();
                 return true;
             case ViewCommand.Save:
                 view.Save();
@@ -196,20 +228,61 @@ internal sealed unsafe partial class MainWindow
         _selectionBar = null;
     }
 
-    // Changes the selected annotation or the tool in hand, and is remembered for that kind.
-    private void SetStyle(DocumentView view, Func<ToolStyle, ToolStyle> change)
+    // Of the selected annotation, or else of the tool in hand.
+    private void SetColor(DocumentView view, uint color)
     {
-        if (StyledKind is not { } kind)
+        if (view.Annotations is { Obstacle: null, Selected: { IsEditable: true } selected })
+        {
+            view.Annotations.Change(selected, color: color);
+            SetToolStyle(selected.Kind, _settings.Tools[selected.Kind] with { Color = color });
+        }
+        else if (_tool != null)
+        {
+            SetToolStyle(_tool.Kind, _tool.Style with { Color = color });
+        }
+    }
+
+    // Of the same one whose width is shown. Text that no longer fits its box makes it taller.
+    private void SetWidth(DocumentView view, float? points)
+    {
+        if (StyledWidth is not { } styled || points == null)
         {
             return;
         }
 
-        var style = change(_settings.Tools[kind]);
-        if (_tool == null && view.Annotations.Selected is { } selected)
+        var width = Math.Clamp(points.Value, styled.Kind == AnnotationKind.TextBox ? LeastTextSize : LeastLineWidth, MostPoints);
+        if (width.Equals(styled.Points))
         {
-            view.Annotations.Change(selected, color: style.Color);
+            return;
         }
-        else
+
+        if (view.Annotations is { Obstacle: null, Selected: { IsEditable: true } selected } && selected.Kind.HasWidth())
+        {
+            RectangleF? area = selected.Kind == AnnotationKind.TextBox ? FitText(view, selected.Page, selected.Area, selected.Text, width) : null;
+            view.Annotations.Change(selected, width: width, area: area);
+        }
+
+        SetToolStyle(styled.Kind, _settings.Tools[styled.Kind] with { Width = width });
+    }
+
+    // To the next whole number, or for thin lines the next quarter.
+    internal static float StepPoints(float points, AnnotationKind kind, bool up)
+    {
+        var isThin = kind != AnnotationKind.TextBox && (up ? points < 1 : points <= 1);
+        var step = isThin ? LeastLineWidth : 1;
+        return step * (up ? MathF.Floor(points / step) + 1 : MathF.Ceiling(points / step) - 1);
+    }
+
+    internal static float? ParsePoints(string text)
+    {
+        var number = text.Replace("pt", string.Empty, StringComparison.OrdinalIgnoreCase).Replace(',', '.');
+        return float.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var points) && points > 0 ? points : null;
+    }
+
+    // Remembered for that kind, and used at once by the tool in hand.
+    private void SetToolStyle(AnnotationKind kind, ToolStyle style)
+    {
+        if (_tool?.Kind == kind)
         {
             _tool = new Tool(kind, style);
             _pointer!.Tool = _tool;
@@ -245,7 +318,7 @@ internal sealed unsafe partial class MainWindow
         {
             case AnnotationKind.Note:
                 view.Annotations.DropDraft();
-                EditText(view, draft.Page, new RectangleF(draft.Start, SizeF.Empty), string.Empty, text =>
+                EditText(view, draft.Page, new RectangleF(draft.Start, SizeF.Empty), new NoteLook(draft.Tool.Style.Color, Author), string.Empty, text =>
                 {
                     if (text.Length > 0)
                     {
@@ -262,9 +335,13 @@ internal sealed unsafe partial class MainWindow
                 {
                     view.Annotations.DropDraft();
                 }
+                else if (draft.Tool.Kind == AnnotationKind.Pen)
+                {
+                    view.Annotations.Add(draft.Finished()); // not selected: the next stroke often starts inside its box
+                }
                 else
                 {
-                    view.Annotations.Add(draft.Finished());
+                    view.Annotations.AddSelected(draft.Finished());
                 }
 
                 break;
@@ -274,15 +351,16 @@ internal sealed unsafe partial class MainWindow
     // A click makes one of the usual size.
     private void AddTextBox(DocumentView view, Draft draft)
     {
-        const float Least = (TextBoxFontSize * TextBoxLine) + TextBoxPadding;
+        var size = draft.Tool.Style.Width;
+        var least = (size * TextBoxLine) + TextBoxPadding;
         var (box, page) = (draft.Box, view.Viewport.UnturnedSize(draft.Page));
-        var width = box.Width < TextBoxFontSize ? NewTextBoxWidth : box.Width;
-        var area = new RectangleF(Math.Max(0, Math.Min(box.X, page.Width - width)), Math.Max(0, Math.Min(box.Y, page.Height - Least)), Math.Min(width, page.Width), Math.Max(box.Height, Least));
-        EditTextBox(view, draft.Page, area, string.Empty, (text, grown) =>
+        var width = box.Width < size ? Math.Max(NewTextBoxWidth, 5 * size) : box.Width;
+        var area = new RectangleF(Math.Max(0, Math.Min(box.X, page.Width - width)), Math.Max(0, Math.Min(box.Y, page.Height - least)), Math.Min(width, page.Width), Math.Max(box.Height, least));
+        EditTextBox(view, draft.Page, area, size, string.Empty, (text, grown) =>
         {
             if (text.Length > 0)
             {
-                view.Annotations.Add(new NewAnnotation(AnnotationKind.TextBox, draft.Page, [grown.Location, new PointF(grown.Right, grown.Bottom)], draft.Tool.Style.Color, Text: text));
+                view.Annotations.AddSelected(new NewAnnotation(AnnotationKind.TextBox, draft.Page, [grown.Location, new PointF(grown.Right, grown.Bottom)], draft.Tool.Style.Color, size, text));
             }
         });
     }
@@ -290,11 +368,12 @@ internal sealed unsafe partial class MainWindow
     private void NoteOnSelection(DocumentView view, TextSelection selection)
     {
         var line = view.Text.TextOf(selection.End.Page).Boxes(selection.On(selection.End.Page)).LastOrDefault();
-        EditText(view, selection.End.Page, line, string.Empty, text =>
+        var color = _settings.Tools[AnnotationKind.Highlight].Color;
+        EditText(view, selection.End.Page, line, new NoteLook(color, Author), string.Empty, text =>
         {
             if (text.Length > 0)
             {
-                view.Annotations.Mark(AnnotationKind.Highlight, selection, _settings.Tools[AnnotationKind.Highlight].Color, text);
+                view.Annotations.Mark(AnnotationKind.Highlight, selection, color, text);
             }
         });
     }
@@ -303,7 +382,7 @@ internal sealed unsafe partial class MainWindow
     {
         if (annotation.Kind == AnnotationKind.TextBox)
         {
-            EditTextBox(view, annotation.Page, annotation.Area, annotation.Text, (text, area) =>
+            EditTextBox(view, annotation.Page, annotation.Area, annotation.Width, annotation.Text, (text, area) =>
             {
                 if (text != annotation.Text)
                 {
@@ -313,7 +392,7 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        EditText(view, annotation.Page, annotation.Area, annotation.Text, text =>
+        EditText(view, annotation.Page, annotation.Area, LookOf(annotation), annotation.Text, text =>
         {
             if (text != annotation.Text)
             {
@@ -322,19 +401,22 @@ internal sealed unsafe partial class MainWindow
         });
     }
 
-    private void EditText(DocumentView view, int page, RectangleF area, string text, Action<string> accept) =>
-        StartEditing(new TextEditing(NewEditor(), new TextPainter(_dpiScale), view, page, area, IsTextBox: false, accept), text);
+    private void EditText(DocumentView view, int page, RectangleF area, NoteLook look, string text, Action<string> accept) =>
+        StartEditing(new TextEditing(NewEditor(), new TextPainter(_dpiScale), view, page, area, look, accept), text);
+
+    private static NoteLook LookOf(Annotation annotation) => new(annotation.Color, annotation.Author.Length > 0 ? annotation.Author : annotation.Kind.Name());
 
     // Typed in place, at the size it will have. The box grows with its text.
-    private void EditTextBox(DocumentView view, int page, RectangleF area, string text, Action<string, RectangleF> accept)
+    private void EditTextBox(DocumentView view, int page, RectangleF area, float size, string text, Action<string, RectangleF> accept) =>
+        StartEditing(new TextEditing(NewEditor(), TextBoxFont(view, page, size), view, page, area, Note: null, typed => accept(typed, FitText(view, page, area, typed, size))), text);
+
+    private static TextPainter TextBoxFont(DocumentView view, int page, float size) => new(view.Viewport.Layout[page].Scale, size, "Arial");
+
+    private static RectangleF FitText(DocumentView view, int page, RectangleF area, string text, float size)
     {
-        var scale = view.Viewport.Layout[page].Scale;
-        var font = new TextPainter(scale, TextBoxFontSize, "Arial");
-        StartEditing(new TextEditing(NewEditor(), font, view, page, area, IsTextBox: true, typed =>
-        {
-            var lines = Math.Ceiling(font.Measure(typed, (int)((area.Width - (2 * TextBoxPadding)) * scale)).Height / (double)font.LineHeight);
-            accept(typed, area with { Height = Math.Max(area.Height, (float)(lines * TextBoxFontSize * TextBoxLine) + TextBoxPadding) });
-        }), text);
+        using var font = TextBoxFont(view, page, size);
+        var lines = Math.Ceiling(font.Measure(text, (int)((area.Width - (2 * TextBoxPadding)) * view.Viewport.Layout[page].Scale)).Height / (double)font.LineHeight);
+        return area with { Height = Math.Max(area.Height, (float)(lines * size * TextBoxLine) + TextBoxPadding) };
     }
 
     private InlineEdit NewEditor() => new(Handle, PInvoke.ES_MULTILINE | PInvoke.ES_AUTOVSCROLL, TextKey, lostFocus: () => EndEditing(accept: true));
@@ -353,29 +435,34 @@ internal sealed unsafe partial class MainWindow
     {
         var (area, box) = (PageArea(), editing.View.Viewport.ToScreen(editing.Page, editing.Area));
         box.Offset(area.Location);
-        if (editing.IsTextBox)
+        if (editing.Note == null)
         {
             return Rectangle.Intersect(box with { Height = Math.Max(box.Height, 3 * editing.Font.LineHeight) }, area);
         }
 
-        int width = Math.Min((int)(EditorWidth * _dpiScale), area.Width), height = Math.Min((int)(EditorHeight * _dpiScale), area.Height), gap = (int)(6 * _dpiScale);
-        var top = box.Bottom + gap + height <= area.Bottom ? box.Bottom + gap : box.Top - gap - height;
-        return new Rectangle(Math.Clamp(box.Left, area.Left, area.Right - width), Math.Clamp(top, area.Top, area.Bottom - height), width, height);
+        return Beside(box, area, new Size(Math.Min((int)(NoteCard.Width * _dpiScale), area.Width), Math.Min((int)(NoteCard.Height * _dpiScale), area.Height)));
+    }
+
+    // Below what it belongs to, or above it at the bottom of the window.
+    private Rectangle Beside(Rectangle target, Rectangle area, Size size)
+    {
+        var gap = (int)(6 * _dpiScale);
+        var top = target.Bottom + gap + size.Height <= area.Bottom ? target.Bottom + gap : target.Top - gap - size.Height;
+        return new Rectangle(new Point(Math.Clamp(target.Left, area.Left, Math.Max(area.Left, area.Right - size.Width)), Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - size.Height))), size);
     }
 
     private void PlaceEditor()
     {
         if (_editing != null)
         {
-            var field = EditorFrame(_editing);
-            var padding = -(int)((_editing.IsTextBox ? 2 : 8) * _dpiScale);
-            field.Inflate(padding, padding);
-            _editing.Editor.Fill(field, _editing.Font);
+            var (field, padding) = (EditorFrame(_editing), -(int)(2 * _dpiScale));
+            _editing.Editor.Fill(_editing.Note == null ? Rectangle.Inflate(field, padding, padding) : NoteCard.Body(field, _dpiScale), _editing.Font);
         }
     }
 
     private void EndEditing(bool accept)
     {
+        EndRename(accept);
         if (_editing is not { } editing)
         {
             return;
@@ -432,15 +519,23 @@ internal sealed unsafe partial class MainWindow
         if (SelectionItems is { Count: > 0 } items)
         {
             var color = _selectionBar == null ? view.Annotations.Selected?.Color ?? 0 : 0;
-            SelectionBar.Draw(frame, area, items, _dpiScale, _palette, color, _hover.OnSelectionBar ? _hover.Command : null);
+            SelectionBar.Draw(frame, area, items, _dpiScale, _palette, color, StyledWidth, _hover.OnSelectionBar ? _hover.Command : null, _text);
         }
 
         if (_editing is { } editing)
         {
             var box = EditorFrame(editing);
-            frame.Fill(box, _palette.Accent);
-            box.Inflate(-1, -1);
-            frame.Fill(box, _palette.Field);
+            if (editing.Note is { } look)
+            {
+                NoteCard.Draw(frame, area, box, look.Color, look.Author, _dpiScale, _text);
+                NoteCard.DrawClose(frame, area, box, _dpiScale, _hover.Command == ViewCommand.CloseNote);
+            }
+            else
+            {
+                frame.Fill(box, _palette.Accent);
+                box.Inflate(-1, -1);
+                frame.Fill(box, _palette.Field);
+            }
         }
         else if (_hover.Annotation is { Text.Length: > 0, Kind: not AnnotationKind.TextBox } hovered && hovered != view.Annotations.Selected)
         {
@@ -452,12 +547,7 @@ internal sealed unsafe partial class MainWindow
             var strip = NoticeStrip;
             frame.Fill(strip, _palette.Field);
             var close = NoticeItems[0];
-            if (_hover.Command == close.Command)
-            {
-                frame.Fill(Rectangle.Intersect(close.Bounds, area), _palette.Hover);
-            }
-
-            Icons.Draw(close.Command, frame.Pixels(), frame.Size.Width, area, close.Bounds, _dpiScale, _palette.Icon);
+            Icons.Draw(close.Command, frame.Pixels(), frame.Size.Width, area, close.Bounds, _dpiScale * 0.8f, _hover.Command == close.Command ? _palette.Accent : _palette.Muted);
             var text = Rectangle.FromLTRB(strip.Left + (int)(12 * _dpiScale), strip.Top, close.Bounds.Left, strip.Bottom);
             _text.Draw(frame.Dc, notice, text, _palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
         }
@@ -465,18 +555,13 @@ internal sealed unsafe partial class MainWindow
 
     private void DrawBubble(DibSurface frame, Rectangle area, DocumentView view, Annotation annotation)
     {
-        var padding = (int)(8 * _dpiScale);
-        var size = _text.Measure(annotation.Text, Math.Max(1, Math.Min((int)(BubbleWidth * _dpiScale), area.Width - (2 * padding))));
-        int width = size.Width + (2 * padding), height = Math.Min(size.Height + (2 * padding), area.Height);
+        var look = LookOf(annotation);
+        var size = NoteCard.SizeFor(annotation.Text, look.Author, frame.Dc, area.Size, _dpiScale, _text);
         var target = view.Viewport.ToScreen(annotation.Page, annotation.Area);
         target.Offset(area.Location);
-        var top = target.Bottom + padding + height <= area.Bottom ? target.Bottom + padding : target.Top - padding - height;
-        var box = new Rectangle(Math.Clamp(target.Left, area.Left, Math.Max(area.Left, area.Right - width)), Math.Clamp(top, area.Top, area.Bottom - height), width, height);
-        frame.Fill(Rectangle.Intersect(box, area), _palette.Thumb);
-        box.Inflate(-1, -1);
-        frame.Fill(Rectangle.Intersect(box, area), _palette.Bar);
-        box.Inflate(1 - padding, 1 - padding);
-        _text.DrawLines(frame.Dc, annotation.Text, Rectangle.Intersect(box, area), _palette.Icon);
+        var card = Beside(target, area, size);
+        NoteCard.Draw(frame, area, card, look.Color, look.Author, _dpiScale, _text);
+        _text.DrawLines(frame.Dc, annotation.Text, Rectangle.Intersect(NoteCard.Body(card, _dpiScale), area), NoteCard.On(_palette, look.Color).Icon);
     }
 
     // True if the document can be closed at once.
@@ -494,7 +579,7 @@ internal sealed unsafe partial class MainWindow
         }
 
         Activate(_tabs.IndexOf(view));
-        var choice = _actions.AskToSave(Handle, new SaveQuestion($"Save the changes to {Path.GetFileName(view.Path)}?", "Your annotations and bookmarks are lost if you don't save them.", "&Save", "&Don't save"));
+        var choice = _actions.AskToSave(Handle, new SaveQuestion("Unsaved changes", $"Save the changes to {Path.GetFileName(view.Path)}?", "Your annotations and bookmarks are lost if you don't save them.", "&Save", "&Don't save"), _palette.IsDark);
         if (choice == SaveChoice.Save)
         {
             view.Save();
@@ -544,9 +629,9 @@ internal sealed unsafe partial class MainWindow
             var risk = view.TakeRisk();
             var name = Path.GetFileName(view.Path);
             var question = risk == SaveRisk.Signed
-                ? new SaveQuestion($"{name} is signed. Save into it anyway?", "The signature stays, but other readers may report that the document was changed after signing.", "&Save anyway", "Save a &copy")
-                : new SaveQuestion($"{name} is damaged. Write it anew?", "Pagelet can read it, but saving means replacing the whole file with a repaired one. Saving a copy leaves this file alone.", "&Write anew", "Save a &copy");
-            var choice = _actions.AskToSave(Handle, question);
+                ? new SaveQuestion("Signed PDF", $"{name} is signed. Save into it anyway?", "The signature stays, but other readers may report that the document was changed after signing.", "&Save anyway", "Save a &copy")
+                : new SaveQuestion("Damaged PDF", $"{name} is damaged. Write it anew?", "Pagelet can read it, but saving means replacing the whole file with a repaired one. Saving a copy leaves this file alone.", "&Write anew", "Save a &copy");
+            var choice = _actions.AskToSave(Handle, question, _palette.IsDark);
             view.AnswerRisk(choice == SaveChoice.Save);
             if (choice == SaveChoice.Other)
             {

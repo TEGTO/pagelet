@@ -8,12 +8,17 @@
     <AssemblyTitle>Pagelet</AssemblyTitle>
     <!-- Shown as the process description in Task Manager. -->
     <Description>Pagelet PDF reader</Description>
-    <Copyright>Copyright (c) 2026 Eugene. AGPL-3.0 License.</Copyright>
+    <Copyright>Copyright (c) 2026 TEGTO. AGPL-3.0 License.</Copyright>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>0.0.0</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- .NET otherwise lets garbage pile up according to the processor cache, 3 MB here. In hex, so 1 MB. -->
+    <IlcArg Include="--runtimeopt:GCgen0size=100000" />
+  </ItemGroup>
 
   <!-- Footprint: native single exe, no JIT/runtime load. -->
   <PropertyGroup>

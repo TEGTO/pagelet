@@ -51,6 +51,8 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 
 - FR-O1: Open through Explorer, Ctrl+O, dropping files on the window, or the command line.
 - FR-O2: Single instance. Opening another PDF adds a tab to the running window and brings it to the front. A PDF that is already open switches to its tab.
+- FR-O2a: **Remember tabs** (default, can be switched off): starting Pagelet brings back the tabs that were open when the window was closed. A restored tab reads its file only when it is first shown, so many of them cost neither time nor memory.
+- FR-O2b: A right click on a tab offers Close, Close others, Close tabs to the right, Close all and Reopen closed tab. A reopened tab returns to its old place and page.
 - FR-O3: A PDF reopens at its last page, position, zoom and rotation.
 - FR-O4: A password-protected PDF asks for the password in the window. It is never stored.
 - FR-O5: The installer adds Pagelet to "Open with" for `.pdf`. Windows leaves the choice of default app to the user.
@@ -66,7 +68,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - FR-R3: While a page renders, its previous image is shown stretched, then replaced by the sharp one. A page never seen before is a blank sheet, not a frozen window.
 - FR-R4: Page box `12 / 340`: type a number and Enter to jump. PDFs with their own page labels (i, ii, iii) show the label too.
 - FR-R5: Links inside the PDF jump to their target; Alt+Left / Alt+Right go back and forward. Web links show their address on hover and open in the default browser. Only `http`, `https` and `mailto` links open; others, such as links that launch a program, are ignored.
-- FR-R6: **Dark mode**: dark paper and light text, switched from the top bar or with a key and remembered. Switching it on also chooses the dark theme, and off the light one; the theme can still be changed on its own afterwards. Display only, never saved into the PDF. Pictures keep their normal colours, except one that covers the whole page (a scan), which is inverted because it is the paper.
+- FR-R6: **Dark mode**: dark paper and light text, switched from the top bar or with a key and remembered. Switching it on also chooses the dark theme, and off brings back the theme from before; a theme chosen meanwhile stays. Display only, never saved into the PDF. Pictures keep their normal colours, except one that covers the whole page (a scan), which is inverted because it is the paper.
 - FR-R7: **Rotate** the view 90° left or right, all pages together. Remembered per document. Display only, never saved into the PDF. Selection, search and annotations work in every rotation.
 
 ### 4.3 Pointer and text selection
@@ -89,7 +91,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 
 F9 shows or hides it; its width and last panel are remembered.
 
-- FR-B1 **Contents**: the PDF's own contents tree, with the current section marked.
+- FR-B1 **Contents**: the PDF's own contents tree, with the page of each entry and the current section marked. A right click expands or collapses a section or everything, and adds a bookmark to the page of the entry.
 - FR-B2 **Bookmarks**: your bookmarks in page order: jump, rename, delete.
 - FR-B3 **Thumbnails**: page previews, rendered only when scrolled into view.
 - FR-B4 **Notes**: every annotation in the document, grouped by page and then by who made it (when the PDF names them), with its text: jump, delete. Pages and people can be folded.
@@ -97,17 +99,21 @@ F9 shows or hides it; its width and last panel are remembered.
 ### 4.6 Bookmarks
 
 - FR-M1: Ctrl+B bookmarks the current position, or removes the bookmark on this page. The name starts as the selected text, else the current section, else "Page N".
+- FR-M1a: While renaming, Enter or a click elsewhere keeps the new name; Esc gives up.
 - FR-M2: A ribbon at the page corner marks a bookmarked page.
 - FR-M3: Bookmarks are saved in the PDF's contents tree under one entry, "My bookmarks", so other readers show them. The PDF's own entries are never changed. Pagelet's own contents panel leaves that entry out.
 
 ### 4.7 Annotations and notes
 
-- FR-A1 tools: **Highlight, Underline, Strikeout, Squiggly** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
+- FR-A1 tools: **Highlight, Underline, Strikeout, Squiggly** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Filled rectangle** (it covers the text but does not remove it from the PDF), **Arrow**.
+- FR-A1a: The cursor of the pen, rectangles and arrow is only a circle, as in Darkshot, exactly as wide as the line will be (only the thinnest get one that can still be seen).
+- FR-A1b: Pen strokes are smoothed while drawn, as in Darkshot: hand tremor is averaged out (more for wider lines) and a curve runs through the result. The stroke always reaches the cursor and does not change shape on release.
 - FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use. The row does not change the zoom. Opening it takes the pen.
-- FR-A3: Hovering a note shows its text; clicking opens it for editing. Highlights, underlines and strikeouts can carry note text too.
-- FR-A4: Click an annotation to select it: move or change its size by the handles around it (not text markup; notes only move), change colour, delete with Del. An arrow has a handle at each end. A double click edits a text box.
-- FR-A5: Six preset colours plus the Windows colour dialog; stroke width for pen, rectangle and arrow. The last choice is remembered per tool.
+- FR-A3: Hovering a note shows its text; clicking opens it for editing, on a card in its colour with the author on top and a cross that closes it and keeps the text. Text markup and drawings can carry note text too. A small note at their end shows that there is one, as in Adobe Reader, and opens it when clicked. It is only drawn by Pagelet, not written into the PDF.
+- FR-A4: Click an annotation to select it, also with a tool in hand; a box appears around it. Drag anywhere in the box to move it, or a handle to change its size (not text markup; notes only move); change colour, delete with Del. One that is not selected stays where it is. A new rectangle, arrow or text box is selected at once, a pen stroke is not. An arrow has a handle at each end. A double click edits a text box.
+- FR-A5: Six preset colours plus the Windows colour dialog; a field for the line width of pen, rectangle and arrow (0.25 to 100 pt) and for the text size of text boxes (4 to 100 pt), with buttons for a little less and more. Both also change the selected annotation, which has the field beside it while the row of tools is hidden. A text box grows when its text no longer fits. The last choice is remembered per tool.
 - FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save. If the change is off screen, its page is shown.
+- FR-A6a: A button beside them discards all unsaved changes at once. What was saved stays, and Ctrl+Y still brings the rest back.
 - FR-A7: Saved as standard PDF annotations, so other readers show them, with an author. As in Okular that is the full name of the Windows account (or its sign-in name) unless another one is set in the options. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
 
 ### 4.8 Saving
@@ -131,11 +137,12 @@ Option **"Write changes into the PDF"**, on by default.
 | Write changes into the PDF | on |
 | Default zoom for new documents (fit page / fit width / 100%) | Fit page |
 | Smooth scrolling (on / off) | On |
-| Author of notes | Name of the Windows user |
+| Remember open tabs | On |
+| Show toolbar, show sidebar, show scroll bars (also in the context menu) | On, off, on |
+| Author (written into new annotations) | Name of the Windows user |
 | View mode, continuous | Single page, on |
-| Show scroll bars (from the context menu) | On |
 
-Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
+Options is a panel below its button (Ctrl+comma), with a tick beside everything that is on. Every change applies at once. Switching where changes are kept moves those of the open documents.
 
 - FR-OP1: Settings live in `%APPDATA%\pagelet\settings.json`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
 - FR-OP2: Options shows the app version and links to the licence and source code.
@@ -143,19 +150,24 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 ## 5. UI
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
+- The window can't be made smaller than 640 x 480 (at 96 dpi).
+- A thin grey line parts the tab row, the toolbars and the sidebar from the pages, with and without the toolbar.
+- **Without the toolbar** ("Show toolbar" in the options or the context menu) only the tabs, the sidebar and the pages are left. It comes back while the search or the page box is in use; the options button moves beside the window buttons.
 - Top bar: sidebar button · zoom · view mode · rotate at the left, previous page · page box · next page in the middle, annotate · dark mode · search · options at the right. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
-- A right click (or the menu key) on the pages opens a menu for the one thing that is there: an annotation, a link or selected text; elsewhere add a bookmark, select the page's text, show bookmarks, scroll bars or full screen, save a copy. It is a Windows menu in the colours of the theme.
-- Notices are one line under the top bar with a close button, not dialogs. Dialogs are only for questions that could lose data.
+- A right click (or the menu key) on the pages opens a menu for the one thing that is there: an annotation, a link or selected text (copy, find it in the PDF, the same marks as on the toolbar beside it, select all, clear); elsewhere add a bookmark, select the page's text or all of it, show the toolbar, the sidebar, scroll bars or full screen (in full screen without the first two), save a copy. It is a Windows menu in the colours of the theme.
+- Notices are one line under the top bar with a cross to close them, not dialogs. Dialogs are only for questions that could lose data, and are windows with a title bar, in the colours of the theme.
 - With no document open: an Open button and "or drop a PDF here".
 
 ## 6. Keyboard map
 
 | Key | Action |
 |---|---|
-| Ctrl+O / Ctrl+W | Open / close tab |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+O or Ctrl+T | Open |
+| Ctrl+W or Ctrl+F4 / Ctrl+Shift+W | Close tab / all tabs |
+| Ctrl+Shift+T | Reopen the closed tab |
+| Ctrl+Tab or Ctrl+PageDown / Ctrl+Shift+Tab or Ctrl+PageUp | Next / previous tab |
 | Ctrl+S / Ctrl+Shift+S | Save / save a copy |
 | Ctrl+F, F3 / Shift+F3 | Search, next / previous match |
 | Ctrl+G | Go to page |
@@ -164,7 +176,7 @@ Options is a panel below its button (Ctrl+comma). Every change applies at once. 
 | Ctrl+Shift+plus / Ctrl+Shift+minus | Rotate right / left |
 | Ctrl+C / Ctrl+A | Copy / select all |
 | Ctrl+B | Add or remove bookmark |
-| H U S G N P T R A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, arrow |
+| H U S G N P T R F A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, filled rectangle, arrow |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward |
 | D | Dark mode |
@@ -178,8 +190,8 @@ With text selected, H, U, S and N apply to it at once.
 
 ## 7. Non-functional requirements
 
-- NFR-1 Memory: rendered pages sit in one cache shared by all tabs, limited to 3.5 screens (16 to 48 MB). A closed tab returns its memory.
-- NFR-2 Idle: no timers or polling. File changes arrive as Windows notifications.
+- NFR-1 Memory: rendered pages sit in one cache shared by all tabs, limited to 3.5 screens (16 to 48 MB). Two seconds after the last drawing the drawing buffer and pages that are not on screen or next to it are given back; after 30 seconds also decoded pictures, fonts and the pages of other tabs. A closed tab returns its memory.
+- NFR-2 Idle: no polling; the only timers are the two that free memory once. File changes arrive as Windows notifications.
 - NFR-3 Untrusted files: every PDF is treated as hostile. No scripts, no launching programs, sizes checked before allocating. MuPDF is updated when it has a security release.
 - NFR-4 No admin rights to install or run.
 - NFR-5 Logs: `%LOCALAPPDATA%\pagelet\logs`, newest 10 launches, Warning and above in release builds. No document text or passwords.
@@ -219,7 +231,7 @@ M1 baseline, medians of 3 runs on one machine, with Pagelet still a bare page vi
 
 | PDF | Reader | First page | Private memory | Working set | On disk |
 |---|---|---|---|---|---|
-| 100 pages | Pagelet | 262 ms | 12.9 MB | 23.4 MB | 5.2 MB |
+| 100 pages | Pagelet | 15.5 MB (36.6 MB right after scrolling) | 12.9 MB | 23.4 MB | 5.2 MB |
 | | SumatraPDF | 446 ms | 16.5 MB | 40.5 MB | 27.5 MB |
 | | Okular 26.12.0 | 2,869 ms | 49.2 MB | 107.5 MB | 816.3 MB |
 | 3,000 pages | Pagelet | 291 ms | 16.2 MB | 26.7 MB | 5.2 MB |
@@ -259,6 +271,15 @@ After M7, medians of 3 runs, same machine and method. Okular was 26.07.70 this t
 | Scan | Pagelet | 424 ms | 72.3 MB |
 | | SumatraPDF | 2,234 ms | 109.5 MB |
 | | Okular | 1,537 ms | 90.1 MB |
+
+Memory while reading, a book and the 100-page PDF in a maximized window, 36 seconds after scrolling. Task Manager leaves out the shared memory SumatraPDF keeps its page pictures in, so it is given beside it. One run each:
+
+| PDF | Reader | Task Manager | Shared pictures |
+|---|---|---|---|
+| Book | Pagelet | 16.2 MB (43.1 MB right after scrolling) | 0.3 MB |
+| | SumatraPDF | 21.9 MB | 10.8 MB |
+| 100 pages | Pagelet | 15.5 MB (36.6 MB right after scrolling) | 0.3 MB |
+| | SumatraPDF | 6.6 MB | 3.5 MB |
 
 ## 10. Packaging
 

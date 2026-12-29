@@ -53,11 +53,26 @@ internal sealed class DocumentWorker : IDisposable
     private FileWatch? _watch;
     private Action? _notify;
     private bool _stopping;
+    private bool _isLoaded;
 
-    public DocumentWorker(string path, ChangeStore store, string? password = null)
+    // With isDeferred the file is not touched before Load.
+    public DocumentWorker(string path, ChangeStore store, string? password = null, bool isDeferred = false)
     {
         (_path, _store, _password) = (path, store, password);
-        new Thread(Run, StackBytes) { IsBackground = true, Name = "Document" }.Start();
+        if (!isDeferred)
+        {
+            Load();
+        }
+    }
+
+    // Only the window's thread calls this.
+    public void Load()
+    {
+        if (!_isLoaded)
+        {
+            _isLoaded = true;
+            new Thread(Run, StackBytes) { IsBackground = true, Name = "Document" }.Start();
+        }
     }
 
     // A worker for what the file holds now.
@@ -143,6 +158,21 @@ internal sealed class DocumentWorker : IDisposable
 
     // Answers like an edit.
     public void Undo(bool redo) => Enqueue(document => TryEdit(() => FinishEdit(document, document.Undo(redo), isUndo: true)));
+
+    // Takes back everything since the last save. Answers like an undo.
+    public void Discard() => Enqueue(document => TryEdit(() =>
+    {
+        var changed = new SortedSet<int>();
+        while (document.EditState.CanUndo)
+        {
+            if (document.Undo(redo: false) is var (first, last))
+            {
+                changed.UnionWith(Enumerable.Range(first, last - first + 1));
+            }
+        }
+
+        FinishEdit(document, changed, isUndo: true);
+    }));
 
     // Marks the selected text. Answers like an edit.
     public void Mark(AnnotationKind kind, TextSelection selection, uint color, string text, string author)
@@ -613,20 +643,20 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    private void FinishEdit(PdfDocument document, (int First, int Last)? changed, bool isUndo)
+    private void FinishEdit(PdfDocument document, (int First, int Last)? changed, bool isUndo) =>
+        FinishEdit(document, changed is var (first, last) ? Enumerable.Range(first, last - first + 1) : [], isUndo);
+
+    private void FinishEdit(PdfDocument document, IEnumerable<int> changed, bool isUndo)
     {
         var pages = new List<PageRead>();
-        if (changed is var (first, last))
+        foreach (var page in changed)
         {
-            for (var page = first; page <= last; page++)
+            if (_searchTexts.Remove(page, out var letters))
             {
-                if (_searchTexts.Remove(page, out var letters))
-                {
-                    _searchLetters -= letters.Length;
-                }
-
-                pages.Add(Read(document, page)!);
+                _searchLetters -= letters.Length;
             }
+
+            pages.Add(Read(document, page)!);
         }
 
         var (canUndo, canRedo) = document.EditState;

@@ -1,5 +1,7 @@
 using System.Drawing;
 using Pagelet.Native;
+using Pagelet.Navigation;
+using Pagelet.Selection;
 using Pagelet.Settings;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -7,7 +9,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// What a right click on the pages offers.
+// What a right click on the pages, a tab or the contents offers.
 internal sealed unsafe partial class MainWindow
 {
     private const int FromKeyboard = -1;
@@ -18,6 +20,19 @@ internal sealed unsafe partial class MainWindow
         var isFromKeyboard = (int)lParam.Value == FromKeyboard;
         var area = PageArea();
         var at = isFromKeyboard ? area.Location + (area.Size / 2) : ScreenPoint(lParam);
+        if (!isFromKeyboard && TabAt(at) is { } tab)
+        {
+            ShowMenu(at, TabMenuItems(_tabs[tab]));
+            return 0;
+        }
+
+        if (!isFromKeyboard && !_showsOptions && _settings.SidebarPanel == SidebarPanel.Contents && _view?.Contents is { RowCount: > 0 } contents && Sidebar is { } sidebar && sidebar.ListArea.Contains(at))
+        {
+            EndEditing(accept: true);
+            ShowMenu(at, ContentsMenuItems(_view, contents, sidebar.RowAt(at)));
+            return 0;
+        }
+
         if (_view is not { Viewport.IsEmpty: false } view || !area.Contains(at) || _showsOptions || _drag != Drag.None || _pointer!.IsDragging)
         {
             return null;
@@ -47,6 +62,50 @@ internal sealed unsafe partial class MainWindow
             _selectionBar = null;
             Redraw();
         }
+    }
+
+    private static List<MenuItem?> ContentsMenuItems(DocumentView view, ContentsTree contents, int? row)
+    {
+        List<MenuItem?> items = [];
+        if (row is { } parent && contents.HasChildren(parent))
+        {
+            items.Add(new("Expand section", string.Empty, () => contents.SetOpen(true, parent)));
+            items.Add(new("Collapse section", string.Empty, () => contents.SetOpen(false, parent)));
+        }
+
+        items.Add(new("Expand all", string.Empty, () => contents.SetOpen(true)));
+        items.Add(new("Collapse all", string.Empty, () => contents.SetOpen(false)));
+        if (row is { } at && contents[at] is { Page: >= 0 } entry && view.Annotations.Obstacle == null)
+        {
+            var isMarked = view.Bookmarks.Any(b => b.Page == entry.Page);
+            items.Add(null);
+            items.Add(new($"{(isMarked ? "Remove bookmark from" : "Add bookmark to")} page {view.LabelOf(entry.Page)}", string.Empty, () => view.Annotations.ToggleBookmark(entry.Page, entry.Target.Y, entry.Title)));
+        }
+
+        return items;
+    }
+
+    private List<MenuItem?> TabMenuItems(DocumentView tab)
+    {
+        var right = _tabs.Skip(_tabs.IndexOf(tab) + 1).ToList();
+        List<MenuItem?> items = [new("Close", "Ctrl+W", () => CloseTabs([tab]))];
+        if (_tabs.Count > 1)
+        {
+            items.Add(new("Close others", string.Empty, () => CloseTabs([.. _tabs.Where(t => t != tab)], stay: tab)));
+        }
+
+        if (right.Count > 0)
+        {
+            items.Add(new("Close tabs to the right", string.Empty, () => CloseTabs(right, stay: tab)));
+        }
+
+        items.Add(new("Close all", "Ctrl+Shift+W", () => CloseTabs(_tabs)));
+        if (_closedTabs.Count > 0)
+        {
+            items.AddRange([null, new("Reopen closed tab", "Ctrl+Shift+T", ReopenTab)]);
+        }
+
+        return items;
     }
 
     private void ChooseViewMode()
@@ -87,22 +146,41 @@ internal sealed unsafe partial class MainWindow
                 : [new("Go to linked page", string.Empty, () => view.Follow(link))];
         }
 
-        if (view.Text.Selection is { IsEmpty: false })
+        if (view.Text.Selection is { IsEmpty: false } selection)
         {
-            var copy = Item("Copy", "Ctrl+C", ViewCommand.Copy);
-            return canAnnotate
-                ? [copy, null, Item("Highlight", "H", ViewCommand.Highlight), Item("Underline", "U", ViewCommand.Underline), Item("Strike out", "S", ViewCommand.StrikeOut), Item("Squiggly", "G", ViewCommand.Squiggly)]
-                : [copy];
+            MenuItem?[] marks =
+            [
+                null,
+                Item("Highlight", "H", ViewCommand.Highlight),
+                Item("Underline", "U", ViewCommand.Underline),
+                Item("Strike out", "S", ViewCommand.StrikeOut),
+                Item("Squiggly", "G", ViewCommand.Squiggly),
+                Item("Add note", "N", ViewCommand.Note),
+            ];
+            MenuItem?[] find = PhraseIn(view, selection) is { } phrase ? [new("Find in this PDF", string.Empty, () => Find(view, phrase))] : [];
+            return
+            [
+                Item("Copy", "Ctrl+C", ViewCommand.Copy),
+                .. find,
+                .. canAnnotate ? marks : [],
+                null,
+                Item("Select all", "Ctrl+A", ViewCommand.SelectAll),
+                Item("Clear selection", "Esc", ViewCommand.Cancel),
+            ];
         }
 
         var isMarked = view.Bookmarks.Any(b => b.Page == view.Viewport.CurrentPage);
         var page = at is { } clicked ? view.Viewport.ToPage(clicked).Page : view.Viewport.CurrentPage;
+        MenuItem?[] sidebar = [Item("Show sidebar", "F9", ViewCommand.ToggleSidebar) with { IsChecked = HasSidebar }];
+        MenuItem?[] toolbar = [Item("Show toolbar", string.Empty, ViewCommand.ToggleToolbar) with { IsChecked = _settings.ShowToolbar }];
         return
         [
             Item(isMarked ? "Remove bookmark" : "Add bookmark", "Ctrl+B", ViewCommand.ToggleBookmark),
             new("Select page", string.Empty, () => view.Text.SelectPage(page)),
+            Item("Select all", "Ctrl+A", ViewCommand.SelectAll),
             null,
-            Item("Show bookmarks", string.Empty, ViewCommand.ToggleBookmarkList) with { IsChecked = ShowsBookmarkList },
+            .. _isFullScreen ? [] : toolbar,
+            .. _isFullScreen ? [] : sidebar,
             Item("Show scroll bars", string.Empty, ViewCommand.ToggleScrollBars) with { IsChecked = _settings.ShowScrollBars },
             Item("Full screen", "F11", ViewCommand.FullScreen) with { IsChecked = _isFullScreen },
             null,
@@ -110,5 +188,25 @@ internal sealed unsafe partial class MainWindow
         ];
 
         MenuItem Item(string text, string keys, ViewCommand command) => new(text, keys, () => Run(command));
+    }
+
+    // What is selected, if it is short enough to look for: nobody searches for a paragraph.
+    private static string? PhraseIn(DocumentView view, TextSelection selection)
+    {
+        const int Longest = 100;
+        if (selection.Start.Page != selection.End.Page)
+        {
+            return null;
+        }
+
+        var text = view.Text.TextOf(selection.Start.Page).Copy(selection.On(selection.Start.Page)).Trim();
+        return text.Length is > 0 and <= Longest && !text.Contains('\n', StringComparison.Ordinal) ? text : null;
+    }
+
+    private void Find(DocumentView view, string phrase)
+    {
+        OpenSearch(view.Viewport);
+        _search!.Text = phrase; // starts the search
+        _selectionBar = null;
     }
 }

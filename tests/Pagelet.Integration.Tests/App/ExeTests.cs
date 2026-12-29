@@ -21,7 +21,7 @@ public sealed class ExeTests
         using var app = Start(_folder.Write("a.pdf", broken ? [1, 2, 3] : TestPdf.WithPages(1)));
         Assert.That(app.WaitForInputIdle(Timeout), Is.True);
 
-        app.CloseMainWindow();
+        Assert.That(app.CloseMainWindow(), Is.True);
 
         Assert.That(await ExitCodeAsync(app), Is.Zero);
     }
@@ -48,7 +48,7 @@ public sealed class ExeTests
         first.Refresh();
         var title = first.MainWindowTitle;
 
-        first.CloseMainWindow();
+        Assert.That(first.CloseMainWindow(), Is.True);
         var firstExit = await ExitCodeAsync(first);
 
         using (Assert.EnterMultipleScope())
@@ -56,6 +56,32 @@ public sealed class ExeTests
             Assert.That((firstExit, secondExit), Is.EqualTo((0, 0)));
             Assert.That(title, Is.EqualTo("b.pdf - Pagelet"));
             Assert.That(await File.ReadAllTextAsync(Path.Combine(_folder.Path, "documents.json")), Does.Contain("a.pdf").And.Contain("b.pdf"));
+        }
+    }
+
+    [Test]
+    public async Task Run_AfterTwoTabsWereOpen_OpensThemAgain([Values] bool remember)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_folder.Path, "settings.json"), remember ? "{}" : """{ "RememberTabs": false }""");
+        using (var first = Start(_folder.Write("a.pdf", TestPdf.WithPages(1)), _folder.Write("b.pdf", TestPdf.WithPages(1))))
+        {
+            first.WaitForInputIdle(Timeout);
+            Assert.That(first.CloseMainWindow(), Is.True);
+            await ExitCodeAsync(first);
+        }
+
+        using var second = Start();
+        second.WaitForInputIdle(Timeout);
+        second.Refresh();
+        var title = second.MainWindowTitle;
+        Assert.That(second.CloseMainWindow(), Is.True);
+        await ExitCodeAsync(second);
+
+        var session = await File.ReadAllTextAsync(Path.Combine(_folder.Path, "session.json"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(title, Is.EqualTo(remember ? "b.pdf - Pagelet" : "Pagelet"));
+            Assert.That(session.Contains("a.pdf", StringComparison.Ordinal), Is.EqualTo(remember));
         }
     }
 

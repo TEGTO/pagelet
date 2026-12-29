@@ -195,6 +195,8 @@ internal sealed class Sidebar
 
         // Last, over the top of a row that is scrolled halfway out.
         frame.Fill(Rectangle.FromLTRB(_area.Left, _area.Top, _area.Right, ListArea.Top), palette.Bar);
+        var line = Math.Max(1, Scaled(1));
+        frame.Fill(_area with { X = _area.Right - line, Width = line }, palette.Line);
         return missing;
     }
 
@@ -251,7 +253,13 @@ internal sealed class Sidebar
                 Icons.DrawChevron(contents.IsOpen(row), frame.Pixels(), frame.Size.Width, ListArea, chevron, _dpiScale * 0.7f, palette.Muted);
             }
 
-            text.Draw(frame.Dc, contents[row].Title, Rectangle.FromLTRB(chevron.Right, bounds.Top, bounds.Right - Scaled(ScrollReach), bounds.Bottom), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            // Without a page it is only a heading, or a link the PDF got wrong.
+            var hasPage = contents[row].Page >= 0;
+            text.Draw(frame.Dc, contents[row].Title, Rectangle.FromLTRB(chevron.Right, bounds.Top, hasPage ? BinOf(row).Left : bounds.Right - Scaled(ScrollReach), bounds.Bottom), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            if (hasPage)
+            {
+                DrawEnd(frame, palette, text, row, _view.LabelOf(contents[row].Page));
+            }
         }
     }
 

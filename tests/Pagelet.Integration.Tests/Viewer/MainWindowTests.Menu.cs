@@ -1,6 +1,7 @@
 using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Native;
+using Pagelet.Selection;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
@@ -29,7 +30,7 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.View!.Bookmarks.Count == 1);
         Choose("None", OnPage(0, 400, 300));
 
-        Assert.That(_menu, Is.EqualTo(["Remove bookmark", "Select page", "Show bookmarks", "Show scroll bars", "Full screen", "Save a copy"]));
+        Assert.That(_menu, Is.EqualTo(["Remove bookmark", "Select page", "Select all", "Show toolbar", "Show sidebar", "Show scroll bars", "Full screen", "Save a copy"]));
     }
 
     [Test]
@@ -53,7 +54,30 @@ public sealed partial class MainWindowTests
         Choose("Highlight", OnPage(0, 110, 188));
         PumpUntil(() => Notes.HasChanges);
 
-        Assert.That(_menu, Is.EqualTo(["Copy", "Highlight", "Underline", "Strike out", "Squiggly"]));
+        Assert.That(_menu, Is.EqualTo(["Copy", "Highlight", "Underline", "Strike out", "Squiggly", "Add note", "Select all", "Clear selection"]));
+    }
+
+    [Test]
+    public void Menu_FindOnASelectedWord_SearchesForIt()
+    {
+        OpenArticle();
+        SelectWord();
+
+        Choose("Find in this PDF", OnPage(0, 110, 188));
+        PumpUntil(() => Results?.Current != null);
+
+        Assert.That(Results!.Summary, Does.StartWith("1 "));
+    }
+
+    [Test]
+    public void Menu_ClearSelection_LeavesNothingSelected()
+    {
+        OpenArticle();
+        SelectWord();
+
+        Choose("Clear selection", OnPage(0, 110, 188));
+
+        Assert.That((_window.View!.Text.Selection, _window.SelectionBarBounds), Is.EqualTo(((TextSelection?)null, (Rectangle?)null)));
     }
 
     [Test]
@@ -143,18 +167,18 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
-    public void Menu_ShowBookmarksAndScrollBars_SwitchThem()
+    public void Menu_ShowSidebarAndScrollBars_SwitchThem()
     {
         OpenArticle();
 
         Choose("Show scroll bars", OnPage(0, 400, 300));
-        Choose("Show bookmarks", OnPage(0, 400, 300));
+        Choose("Show sidebar", OnPage(0, 400, 300));
         var shown = _saved!;
-        Choose("Show bookmarks", OnPage(0, 400, 300));
+        Choose("Show sidebar", OnPage(0, 400, 300));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((shown.ShowScrollBars, shown.ShowSidebar, shown.SidebarPanel), Is.EqualTo((false, true, SidebarPanel.Bookmarks)));
+            Assert.That((shown.ShowScrollBars, shown.ShowSidebar), Is.EqualTo((false, true)));
             Assert.That(_saved!.ShowSidebar, Is.False);
         }
     }
@@ -171,6 +195,74 @@ public sealed partial class MainWindowTests
         AddRectangle();
 
         Assert.That((_saved!.Author, Notes.On(0)[0].Author), Is.EqualTo(("Ann Example", "Ann Example")));
+    }
+
+    [Test]
+    public void Menu_InFullScreen_LeavesOutWhatIsHiddenThere()
+    {
+        OpenArticle();
+        Key(VkF11);
+
+        Choose("None", OnPage(0, 400, 300));
+
+        Assert.That(_menu, Is.EqualTo(["Add bookmark", "Select page", "Select all", "Show scroll bars", "Full screen", "Save a copy"]));
+    }
+
+    [Test]
+    public void ShowToolbar_FromTheMenu_HidesTheBarAndTheOptionsBringItBack()
+    {
+        OpenArticle();
+        var normal = _window.PageArea().Top;
+
+        Choose("Show toolbar", OnPage(0, 400, 300));
+        var minimal = _window.PageArea().Top;
+        Click(ViewCommand.Options);
+        var withOptions = _window.PageArea().Top;
+        Click(ViewCommand.ToggleToolbar);
+        Key((int)VkEscape);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(minimal, Is.LessThan(normal).And.Positive);
+            Assert.That(withOptions, Is.EqualTo(minimal));
+            Assert.That(_window.PageArea().Top, Is.EqualTo(normal));
+            Assert.That(_saved!.ShowToolbar, Is.True);
+        }
+    }
+
+    [Test]
+    public void WithoutToolbar_TypingTheAuthor_LeavesTheOptionsInPlace()
+    {
+        OpenArticle();
+        Click(ViewCommand.Options);
+        Click(ViewCommand.ToggleToolbar);
+        var before = _window.OptionsBounds;
+
+        Click(ViewCommand.EditAuthor);
+
+        Assert.That(_window.OptionsBounds, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void WithoutToolbar_GoToPage_BringsTheBarOnlyWhileTyping()
+    {
+        Open(TestPdf.WithPages(9));
+        Click(ViewCommand.Options);
+        Click(ViewCommand.ToggleToolbar);
+        Key((int)VkEscape);
+        var before = _window.PageArea().Top;
+
+        WithKey(VkControl, () => Key('G'));
+        var typing = _window.PageArea().Top;
+        Type("7");
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(typing, Is.GreaterThan(before));
+            Assert.That(_window.PageArea().Top, Is.EqualTo(before));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(6));
+        }
     }
 
     [Test]
@@ -267,18 +359,68 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Menu_OnTheContents_ExpandsCollapsesAndBookmarks()
+    {
+        Open(TestPdf.Book());
+        Key(0x78);
+        PumpUntil(() => _window.View!.Contents != null);
+        var contents = _window.View!.Contents!;
+        var list = _window.View.ContentsRows;
+        var top = _window.PageArea().Bottom - list.View;
+
+        ChooseOnRow("Collapse all", 0);
+        var closed = contents.RowCount;
+        ChooseOnRow("Expand all", 0);
+        var opened = contents.RowCount;
+        var page = _window.View.LabelOf(contents[1].Page);
+        ChooseOnRow($"Add bookmark to page {page}", 1);
+        PumpUntil(() => _window.View.Bookmarks.Count == 1);
+        ChooseOnRow("None", 1);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(opened, Is.GreaterThan(closed));
+            Assert.That(_window.View.Bookmarks[0].Title, Is.EqualTo(contents[1].Title));
+            Assert.That(_menu, Does.Contain($"Remove bookmark from page {page}"));
+        }
+
+        void ChooseOnRow(string item, int row) => Choose(item, new Point((int)(90 * DpiScale), top + list.Top(row) + (list.RowHeight / 2)));
+    }
+
+    [Test]
     public void Menu_OutsideThePagesOrWithoutAPdf_StaysClosed()
     {
         _window.Show();
         SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(300, 300)));
         OpenArticle();
-        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(5, 5)));
+        SendMessageW(_window.Handle, WmContextMenu, _window.Handle, AtScreen(new Point(5, _window.PageArea().Top - 5)));
 
         Assert.That(_menu, Is.Empty);
     }
 
+    [TestCase(nameof(ViewCommand.WindowsTheme), nameof(Theme.Windows))]
+    [TestCase(nameof(ViewCommand.LightTheme), nameof(Theme.Light))]
+    [TestCase(nameof(ViewCommand.DarkTheme), nameof(Theme.Dark))]
+    public void DarkMode_SwitchedOff_BringsBackTheThemeFromBefore(string before, string theme)
+    {
+        OpenArticle();
+        Click(ViewCommand.Options);
+        Click(Enum.Parse<ViewCommand>(before));
+        Key((int)VkEscape);
+
+        Click(ViewCommand.DarkPages);
+        var on = (_saved!.DarkPages, _saved.Theme);
+        Click(ViewCommand.DarkPages);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(on, Is.EqualTo((true, Theme.Dark)));
+            Assert.That((_saved!.DarkPages, _saved.Theme.ToString()), Is.EqualTo((false, theme)));
+        }
+    }
+
     [Test]
-    public void DarkMode_OnAndOff_SwitchesTheThemeWhichCanStillBeChanged()
+    public void DarkMode_ThemeChangedMeanwhile_KeepsThatThemeWhenSwitchedOff()
     {
         OpenArticle();
         var seen = new List<(bool, Theme)>();
@@ -303,7 +445,7 @@ public sealed partial class MainWindowTests
         var step = Viewport.Y;
         Viewport.ScrollTo(0, 0);
         Click(ViewCommand.Options);
-        Click(ViewCommand.ScrollSmoothly);
+        Click(ViewCommand.ToggleSmoothScrolling);
         Key((int)VkEscape);
 
         SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);

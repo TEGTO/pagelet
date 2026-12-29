@@ -97,7 +97,7 @@ internal static unsafe partial class MuPdf
     public static partial MuPdfStatus AddAnnotation(MuPdfHandle document, int page, in MuPdfAnnotation values, float* points, string text, string author);
 
     [LibraryImport(Library, EntryPoint = "pgl_change_annotation", StringMarshalling = StringMarshalling.Utf8)]
-    public static partial MuPdfStatus ChangeAnnotation(MuPdfHandle document, int page, int id, int color, string? text, float* area);
+    public static partial MuPdfStatus ChangeAnnotation(MuPdfHandle document, int page, int id, int color, float width, string? text, float* area);
 
     [LibraryImport(Library, EntryPoint = "pgl_move_annotation")]
     public static partial MuPdfStatus MoveAnnotation(MuPdfHandle document, int page, int id, float x, float y);

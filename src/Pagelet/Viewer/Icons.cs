@@ -75,6 +75,7 @@ internal static class Icons
     private static readonly PointF[][] Scribble = [[.. Arc(5, 9, 3, 180, 360), .. Arc(11, 9, 3, 180, 0)]];
     private static readonly PointF[][] LetterT = [Box(1.5f, 2, 13, 12), [new(5, 5.2f), new(11, 5.2f)], [new(8, 5.2f), new(8, 11)]];
     private static readonly PointF[][] Oblong = [Box(1.5f, 3.5f, 13, 9)];
+    private static readonly PointF[][] FilledOblong = [.. Oblong, .. Enumerable.Range(4, 8).Select(y => new PointF[] { new(2, y), new(14, y) })];
     private static readonly PointF[][] Pointer = [[new(3, 13), new(13, 3)], [new(7, 3), new(13, 3), new(13, 9)]];
     private static readonly PointF[][] Dots = [[new(4, 8), new(4.1f, 8)], [new(8, 8), new(8.1f, 8)], [new(12, 8), new(12.1f, 8)]];
     private static readonly PointF[][] Bin =
@@ -110,6 +111,7 @@ internal static class Icons
         [ViewCommand.Open] = Plus,
         [ViewCommand.CloseTab] = Cross,
         [ViewCommand.CloseNotice] = Cross,
+        [ViewCommand.CloseNote] = Cross,
         [ViewCommand.ToggleSidebar] = SidePanel,
         [ViewCommand.ShowContents] = List,
         [ViewCommand.ShowThumbnails] = Previews,
@@ -125,10 +127,14 @@ internal static class Icons
         [ViewCommand.Pen] = Scribble,
         [ViewCommand.TextBox] = LetterT,
         [ViewCommand.Rectangle] = Oblong,
+        [ViewCommand.FilledRectangle] = FilledOblong,
         [ViewCommand.Arrow] = Pointer,
         [ViewCommand.CustomColor] = Dots,
+        [ViewCommand.Thinner] = Minus,
+        [ViewCommand.Thicker] = Plus,
         [ViewCommand.EditNote] = Sheet,
         [ViewCommand.Delete] = Bin,
+        [ViewCommand.DiscardChanges] = Bin,
         [ViewCommand.Undo] = UndoArrow,
         [ViewCommand.Redo] = RedoArrow,
         [ViewCommand.Save] = Disk,

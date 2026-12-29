@@ -9,6 +9,7 @@ public sealed class AnnotationTouchTests
 
     [TestCase(nameof(AnnotationKind.Rectangle), 102, 120, true)]
     [TestCase(nameof(AnnotationKind.Rectangle), 150, 125, false)]
+    [TestCase(nameof(AnnotationKind.FilledRectangle), 150, 125, true)]
     [TestCase(nameof(AnnotationKind.Note), 150, 125, true)]
     [TestCase(nameof(AnnotationKind.Note), 99, 125, false)]
     [TestCase(nameof(AnnotationKind.Arrow), 151, 122, true)]
@@ -34,7 +35,7 @@ public sealed class AnnotationTouchTests
     [Test]
     public void Finished_RectangleDrawnBackwards_HasItsCornersInOrder()
     {
-        var draft = new Draft(new Tool(AnnotationKind.Rectangle, new ToolStyle(ToolStyles.Red, 2)), 3, new PointF(200, 150));
+        var draft = new Draft(new Tool(AnnotationKind.Rectangle, new ToolStyle(ToolStyles.Red, 2)), 3, new PointF(200, 150), 1);
         draft.MoveTo(new PointF(100, 100));
 
         var finished = draft.Finished();

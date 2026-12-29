@@ -70,6 +70,9 @@ internal sealed class TileCache(long limit) : IDisposable
         }
     }
 
+    // Those the last frame had no use for.
+    public void DropUnused(Func<TileKey, bool> among) => RemoveWhere(k => _tiles[k].LastFrame < _frame && among(k));
+
     public void Forget(int document) => RemoveWhere(k => k.Document == document);
 
     public void Dispose() => RemoveWhere(_ => true);

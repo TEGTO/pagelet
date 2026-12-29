@@ -56,6 +56,7 @@ public sealed partial class MainWindowTests
     private TempFolder _folder = null!;
     private MainWindow _window = null!;
     private AppSettings? _saved;
+    private Session? _session;
     private readonly List<string> _opened = [];
     private string? _copied;
     private readonly Dictionary<string, DocumentState> _states = [];
@@ -83,7 +84,7 @@ public sealed partial class MainWindowTests
         _changes = new ChangeStore(ChangesPath);
         _answer = SaveChoice.Cancel;
         _window = new MainWindow(Settings, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
-            (_, question) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes));
+            (_, question, _) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes, s => _session = s, k => PressedKeys[k] != 0));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
@@ -118,6 +119,14 @@ public sealed partial class MainWindowTests
         PumpUntil(() => _window.View!.Error != null);
 
         Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(1));
+    }
+
+    [Test]
+    public void Window_MadeTiny_StaysLargeEnoughToBeUsed()
+    {
+        SetWindowPos(_window.Handle, 0, 0, 0, 100, 100, 0x0016);
+
+        Assert.That(_window.PageArea().Width, Is.GreaterThan(600));
     }
 
     [Test]
@@ -503,10 +512,7 @@ public sealed partial class MainWindowTests
         OpenArticle();
         var bottom = new Point(300, _window.PageArea().Top + Viewport.Size.Height - 1);
 
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 73, 188)));
-        SendMessageW(_window.Handle, WmMouseMove, 1, At(bottom));
-        PumpUntil(() => _window.View!.Text.Selection!.End.Page > 0);
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(bottom));
+        HoldUntil(OnPage(0, 73, 188), bottom, () => _window.View!.Text.Selection!.End.Page > 0);
 
         Assert.That(Viewport.Y, Is.GreaterThan(0));
     }
@@ -521,10 +527,7 @@ public sealed partial class MainWindowTests
         var start = Viewport.X;
         var right = new Point(Viewport.Size.Width - 1, OnPage(0, 73, 188).Y);
 
-        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 80, 188)));
-        SendMessageW(_window.Handle, WmMouseMove, 1, At(right));
-        PumpUntil(() => Viewport.X > start + 50);
-        SendMessageW(_window.Handle, WmLeftUp, 0, At(right));
+        HoldUntil(OnPage(0, 80, 188), right, () => Viewport.X > start + 50);
 
         Assert.That(_window.View!.Text.Selection!.IsEmpty, Is.False);
     }
@@ -1220,6 +1223,24 @@ public sealed partial class MainWindowTests
         Pump();
     }
 
+    private void HoldUntil(Point from, Point to, Func<bool> done)
+    {
+        var (x, y) = (Viewport.X, Viewport.Y);
+        PumpUntil(() =>
+        {
+            var isInterrupted = GetCapture() != _window.Handle;
+            if (isInterrupted)
+            {
+                Viewport.ScrollTo(x, y);
+                SendMessageW(_window.Handle, WmLeftDown, 1, At(from));
+                SendMessageW(_window.Handle, WmMouseMove, 1, At(to));
+            }
+
+            return done();
+        });
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(to));
+    }
+
     private void Key(int key)
     {
         SetKeyboardState(PressedKeys);
@@ -1249,9 +1270,15 @@ public sealed partial class MainWindowTests
     {
         while (PeekMessageW(out var message, 0, 0, 0, 1))
         {
-            DispatchMessageW(in message);
+            if (!IsRealInput(message.Id))
+            {
+                DispatchMessageW(in message);
+            }
         }
     }
+
+    // The tests send theirs directly, so whatever is queued comes from the mouse and keyboard of whoever uses the computer.
+    private static bool IsRealInput(uint message) => message is (>= 0x00A0 and <= 0x00AD) or (>= 0x0100 and <= 0x0109) or (>= 0x0200 and <= 0x020E);
 
     private static void PumpUntil(Func<bool> done)
     {
@@ -1301,6 +1328,9 @@ public sealed partial class MainWindowTests
         public int X;
         public int Y;
     }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetCapture();
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

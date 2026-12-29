@@ -15,7 +15,7 @@ internal readonly record struct Grip(int X, int Y)
     public static IReadOnlyList<Grip> Of(Annotation annotation) => annotation.Kind switch
     {
         AnnotationKind.Arrow => Ends,
-        AnnotationKind.Pen or AnnotationKind.TextBox or AnnotationKind.Rectangle => Edges,
+        AnnotationKind.Pen or AnnotationKind.TextBox or AnnotationKind.Rectangle or AnnotationKind.FilledRectangle => Edges,
         _ => [],
     };
 

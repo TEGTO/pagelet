@@ -45,7 +45,13 @@ internal static class Program
 
         // Before anything slow: the document opens while the window is being created. Only the last one: it is the tab on screen.
         var changes = new ChangeStore(AppPaths.ChangesDirectory) { IsPreferred = !settings.WriteIntoPdf };
-        var worker = paths.Length == 0 ? null : new DocumentWorker(paths[^1], changes);
+        var (session, lost) = settings.RememberTabs ? Session.Load(AppPaths.SessionFile) : (Session.Empty, null);
+        var first = paths.LastOrDefault() ?? session.ActivePath;
+        var worker = first == null ? null : new DocumentWorker(first, changes);
+        if (lost != null)
+        {
+            log.Warning(lost);
+        }
 
         var (recent, unreadable) = RecentDocuments.Load(AppPaths.RecentDocumentsFile);
         if (unreadable != null)
@@ -54,10 +60,17 @@ internal static class Program
         }
 
         using var window = new MainWindow(settings, new WindowActions(
-            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep, SaveDialog.Ask, FileDialog.AskForCopy, ColorDialog.Ask, ContextMenu.Ask, changes));
-        for (var i = 0; i < paths.Length; i++)
+            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep, SaveDialog.Ask, FileDialog.AskForCopy, ColorDialog.Ask, ContextMenu.Ask, changes,
+            tabs => Save(() => tabs.Save(AppPaths.SessionFile), log), key => PInvoke.GetKeyState(key) < 0));
+        var isRestored = window.Restore(session, first, worker);
+        foreach (var path in paths.SkipLast(1))
         {
-            window.Open(paths[i], i == paths.Length - 1 ? worker : null);
+            window.Open(path);
+        }
+
+        if (first != null)
+        {
+            window.Open(first, isRestored ? null : worker);
         }
 
         instance.Listen(more =>

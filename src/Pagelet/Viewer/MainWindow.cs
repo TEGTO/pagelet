@@ -18,11 +18,15 @@ namespace Pagelet.Viewer;
 // What the window does outside itself.
 internal sealed record WindowActions(Action<AppSettings> SaveSettings, Action<string> OpenAddress, Action<string> CopyText,
     Func<string, DocumentState?> RecallDocument, Action<IReadOnlyList<(string Path, DocumentState State)>> KeepStates,
-    Func<HWND, SaveQuestion, SaveChoice> AskToSave, Func<HWND, string, string?> PickCopy, Func<HWND, uint, uint?> PickColor,
-    Func<HWND, Point, IReadOnlyList<MenuItem?>, bool, MenuItem?> PickFromMenu, ChangeStore Changes);
+    Func<HWND, SaveQuestion, bool, SaveChoice> AskToSave, Func<HWND, string, string?> PickCopy, Func<HWND, uint, uint?> PickColor,
+    Func<HWND, Point, IReadOnlyList<MenuItem?>, bool, MenuItem?> PickFromMenu, ChangeStore Changes, Action<Session> KeepSession, Func<int, bool> IsKeyDown);
 
 // What the mouse is over, and how its cursor looks there. A tab's close button also counts as its tab.
-internal readonly record struct Hover(ViewCommand? Command, int? Tab, int? SidebarRow, PointerShape Shape, string? Address, bool OnSelectionBar, Annotation? Annotation);
+internal readonly record struct Hover(ViewCommand? Command, int? Tab, int? SidebarRow, PointerShape Shape, string? Address, bool OnSelectionBar, Annotation? Annotation)
+{
+    // The width of the line the tool would draw there, in pixels.
+    public int Stroke { get; init; }
+}
 
 internal sealed unsafe partial class MainWindow : IDisposable
 {
@@ -36,6 +40,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private const int VkSpace = 0x20;
     private const nuint EdgeTimer = 1;
     private const uint EdgeTimerMilliseconds = 15;
+    // Once nothing has been drawn for a while, memory that only makes the next frame faster goes back to Windows.
+    private const nuint PauseTimer = 2;
+    private const uint PauseMilliseconds = 2000;
+    // Takes longer to get back: fonts and decoded pictures, and the pages of other tabs.
+    private const nuint LongPauseTimer = 3;
+    private const uint LongPauseMilliseconds = 30_000;
     private const int WheelNotch = 120;
     private const float WheelLine = 16;
     private const float LineStep = 48;
@@ -60,6 +70,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private Cursors _cursors;
     private DibSurface? _frame;
     private InlineEdit? _edit;
+    private ViewCommand _editField;
     private Action<string> _acceptEdit = _ => { };
     private bool _acceptsOnLeaving;
     private InlineEdit? _rename;
@@ -72,7 +83,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private Point? _mouse;
     private SelectionBarState? _selectionBar;
     private BarToolTips? _tips;
-    private (Rectangle?, bool) _tipsFor;
+    private (Rectangle?, bool, bool, AnnotationKind?) _tipsFor;
     private Drag _drag;
     private Point _dragStart;
     private double _dragX;
@@ -111,11 +122,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
     public IReadOnlyList<BarItem> BarItems =>
     [
         .. OptionsItems, // on top of the others
+        .. EditorItems,
         .. SelectionItems,
         .. NoticeItems,
-        .. _isFullScreen ? [] : TitleBar.Buttons(ClientSize.Width, _dpiScale, _tabs.Count, IsMaximized),
+        .. _isFullScreen ? [] : TitleBar.Buttons(ClientSize.Width, _dpiScale, _tabs.Count, IsMaximized, !_settings.ShowToolbar),
         .. ShowsBar ? TopBar.Items(Bar, _dpiScale, IsSearching) : [],
-        .. ShowsAnnotateBar ? AnnotateBar.Items(AnnotateRow, _dpiScale, StyledKind != null, _tool?.Kind.HasWidth() == true) : [],
+        .. ShowsAnnotateBar ? AnnotateBar.Items(AnnotateRow, _dpiScale, StyledKind != null, StyledWidth?.Kind) : [],
         .. HasSidebar ? Viewer.Sidebar.Items(SidebarArea, _dpiScale) : [],
     ];
 
@@ -147,12 +159,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     private int TabsHeight => _isFullScreen ? 0 : TitleBar.Height(_dpiScale);
 
-    // In full screen only while something is typed into it or the options are open.
-    private bool ShowsBar => !_isFullScreen || IsSearching || _showsOptions || _edit is { IsVisible: true };
+    // Where it is hidden it comes while something is typed into it, but not for the field of the annotation tools. The options can hang from the title bar, except in full screen.
+    private bool ShowsBar => (_settings.ShowToolbar && !_isFullScreen) || IsSearching || (_showsOptions ? _isFullScreen : _edit is { IsVisible: true } && _editField != ViewCommand.EditWidth);
 
     private Rectangle Bar => new(0, TabsHeight, ClientSize.Width, ShowsBar ? TopBar.Height(_dpiScale) : 0);
-
-    private bool ShowsBookmarkList => HasSidebar && _settings.SidebarPanel == SidebarPanel.Bookmarks;
 
     private bool HasSidebar => _settings.ShowSidebar && _view != null && !_isFullScreen;
 
@@ -202,19 +212,20 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }),
         PInvoke.WM_CONTEXTMENU => OpenMenu(lParam),
         PInvoke.WM_SETCURSOR => SetCursor(new HWND((void*)wParam.Value), (uint)lParam.Value & 0xFFFF),
-        PInvoke.WM_TIMER => Done(ScrollAtEdge),
+        PInvoke.WM_TIMER when wParam.Value == EdgeTimer => Done(ScrollAtEdge),
+        PInvoke.WM_TIMER when wParam.Value is PauseTimer or LongPauseTimer => Done(() => FreeMemory(wParam.Value)),
         PInvoke.WM_COMMAND when wParam.Value >> 16 == PInvoke.EN_CHANGE && _search?.Handle.Value == (void*)lParam.Value => Done(SearchTextChanged),
         PInvoke.WM_DROPFILES => Done(() => Drop(new HDROP((void*)wParam.Value))),
-        PInvoke.WM_CTLCOLOREDIT => EditAt(lParam)?.Colors(new HDC((void*)wParam.Value), _palette),
+        PInvoke.WM_CTLCOLOREDIT => EditAt(lParam)?.Colors(new HDC((void*)wParam.Value), _editing is { Note: { } note } && _editing.Editor.Handle.Value == (void*)lParam.Value ? NoteCard.On(_palette, note.Color) : _palette),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_CLOSE when !CanCloseWindow() => 0,
         // Windows then says that Pagelet holds it up, and the question is there when the user looks.
         PInvoke.WM_QUERYENDSESSION when _tabs.Exists(t => t.Annotations.HasChanges) => Done(() => Run(ViewCommand.CloseWindow)),
-        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(() => KeepStates(_tabs)), // Windows ends the process without closing the window
+        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(KeepTabs), // Windows ends the process without closing the window
         PInvoke.WM_DESTROY => Done(() =>
         {
-            KeepStates(_tabs);
+            KeepTabs();
             PInvoke.PostQuitMessage(0);
         }),
         _ => null,
@@ -267,15 +278,13 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 ShowOptions(true);
                 return;
             case ViewCommand.DarkPages:
-                var isDark = !_settings.DarkPages;
-                Change(_settings with { DarkPages = isDark, Theme = isDark ? Theme.Dark : Theme.Light });
+                Change(_settings.DarkPages
+                    ? _settings with { DarkPages = false, Theme = _settings.ThemeBefore }
+                    : _settings with { DarkPages = true, Theme = Theme.Dark, ThemeBefore = _settings.Theme });
                 ApplyTheme();
                 return;
             case ViewCommand.ViewMode:
                 ChooseViewMode();
-                return;
-            case ViewCommand.ToggleSidebar when !_isFullScreen:
-                Change(_settings with { ShowSidebar = !_settings.ShowSidebar });
                 return;
             case ViewCommand.ShowContents:
                 Change(_settings with { SidebarPanel = SidebarPanel.Contents });
@@ -285,12 +294,6 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 return;
             case ViewCommand.ShowBookmarks:
                 Change(_settings with { SidebarPanel = SidebarPanel.Bookmarks });
-                return;
-            case ViewCommand.ToggleBookmarkList:
-                Change(_settings with { ShowSidebar = !ShowsBookmarkList, SidebarPanel = SidebarPanel.Bookmarks });
-                return;
-            case ViewCommand.ToggleScrollBars:
-                Change(_settings with { ShowScrollBars = !_settings.ShowScrollBars });
                 return;
             case ViewCommand.ShowNotes:
                 Change(_settings with { SidebarPanel = SidebarPanel.Notes });
@@ -304,6 +307,12 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 return;
             case ViewCommand.CloseTab:
                 CloseTab(ActiveTab);
+                return;
+            case ViewCommand.CloseAllTabs:
+                CloseTabs(_tabs);
+                return;
+            case ViewCommand.ReopenTab:
+                ReopenTab();
                 return;
             case ViewCommand.NextTab:
                 StepTab(1);
@@ -495,16 +504,16 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void Edit(ViewCommand field, string text, Action<string> accept, bool acceptsOnLeaving = false)
     {
         _edit ??= new InlineEdit(Handle, PInvoke.ES_CENTER, EditKey, lostFocus: LeaveEdit);
-        (_acceptEdit, _acceptsOnLeaving) = (accept, acceptsOnLeaving);
+        (_editField, _acceptEdit, _acceptsOnLeaving) = (field, accept, acceptsOnLeaving);
         _edit.Text = text;
         _edit.Show();
-        Resize(); // in full screen this brings the bar
+        Resize(); // this brings the bar where it is hidden
         _edit.Place(BarItems.Concat(OptionsItems).First(i => i.Command == field).Bounds, _text);
     }
 
     private void Rename(DocumentView view, Bookmark bookmark, Rectangle field)
     {
-        _rename ??= new InlineEdit(Handle, PInvoke.ES_LEFT, RenameKey, lostFocus: () => _rename!.Hide());
+        _rename ??= new InlineEdit(Handle, PInvoke.ES_LEFT, RenameKey, lostFocus: () => EndRename(accept: true));
         _acceptRename = title =>
         {
             if (title.Length > 0 && title != bookmark.Title)
@@ -517,7 +526,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _rename.Show();
     }
 
-    // Enter accepts; Esc or a click elsewhere gives up.
+    // Enter or a click elsewhere accepts; Esc gives up.
     private bool RenameKey(int key)
     {
         if (key != VkReturn && KeyMap.Find(key, ctrl: false, shift: false) != ViewCommand.Cancel)
@@ -525,15 +534,22 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return RunWindowKey(key);
         }
 
-        var title = _rename!.Text.Trim();
-        _rename.Hide();
-        if (key == VkReturn)
-        {
-            _acceptRename(title);
-        }
-
-        Redraw();
+        EndRename(accept: key == VkReturn);
         return true;
+    }
+
+    private void EndRename(bool accept)
+    {
+        if (_rename is { IsVisible: true })
+        {
+            _rename.Hide(); // no longer visible when this takes the focus away, which leads back here
+            if (accept)
+            {
+                _acceptRename(_rename.Text.Trim());
+            }
+
+            Redraw();
+        }
     }
 
     private void LeaveEdit()
@@ -581,7 +597,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private bool RunWindowKey(int key)
     {
         var command = KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift));
-        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save or ViewCommand.SaveCopy or ViewCommand.Options))
+        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.CloseAllTabs or ViewCommand.ReopenTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save or ViewCommand.SaveCopy or ViewCommand.Options))
         {
             return false;
         }
@@ -658,11 +674,15 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         EndEditing(accept: true);
+        if (_editField == ViewCommand.EditWidth)
+        {
+            LeaveEdit(); // its field may move with the page
+        }
+
         EndAutoScroll();
         var isZoom = (keys & MkControl) != 0;
         if (!isZoom && !horizontal && Sidebar is { } sidebar && SidebarArea.Contains(at))
         {
-            _rename?.Hide();
             sidebar.Rows.ScrollTo(sidebar.Rows.Y - WheelDistance(delta, sidebar.ListArea.Height));
         }
         else if (isZoom)
@@ -699,6 +719,17 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private void MouseDown(Point at, bool shift)
     {
         _view?.Viewport.Stop();
+        // Not for the page behind it. Taking the focus would close the editor first.
+        if (_editing != null && EditorFrame(_editing).Contains(at))
+        {
+            if (CommandAt(at) == ViewCommand.CloseNote)
+            {
+                EndEditing(accept: true);
+            }
+
+            return;
+        }
+
         PInvoke.SetFocus(Handle);
         // With Shift the click extends the selection, even below the toolbar beside it.
         if (!(shift && SelectionBarBounds?.Contains(at) == true) && CommandAt(at) is { } command)
@@ -850,7 +881,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         else if (annotation != null)
         {
             view.Annotations.Select(annotation);
-            if (view.Annotations.Obstacle == null && (annotation.Kind == AnnotationKind.Note || (wasSelected && annotation.Kind == AnnotationKind.TextBox)))
+            if (view.Annotations.Obstacle == null && (annotation.Kind == AnnotationKind.Note || annotation == view.Annotations.NoteMarkAt(OnPageArea(at), _dpiScale) || (annotation.Kind == AnnotationKind.TextBox && (wasSelected || _tool?.Kind == AnnotationKind.TextBox))))
             {
                 EditText(view, annotation);
             }
@@ -930,9 +961,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
     {
         var before = _hover;
         _hover = _mouse is { } at ? HoverAt(at) : default;
-        if (_mouse != null && _hover.Shape != before.Shape)
+        if (_mouse != null && (_hover.Shape, _hover.Stroke) != (before.Shape, before.Stroke))
         {
-            PInvoke.SetCursor(_cursors.Get(_hover.Shape));
+            PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
         }
 
         return before != _hover;
@@ -945,7 +976,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return new Hover(null, null, null, PointerShape.Move, null, false, null);
         }
 
-        if (OptionsBounds?.Contains(at) == true)
+        if (OptionsBounds?.Contains(at) == true || (_editing != null && EditorFrame(_editing).Contains(at)))
         {
             return new Hover(CommandAt(at), null, null, PointerShape.Arrow, null, false, null);
         }
@@ -973,11 +1004,13 @@ internal sealed unsafe partial class MainWindow : IDisposable
         }
 
         var shape = _pointer.ShapeAt(OnPageArea(at));
+        var annotation = view.Annotations.At(OnPageArea(at), _dpiScale);
         return hover with
         {
             Shape = shape,
-            Address = shape == PointerShape.Link ? view.Text.LinkAt(OnPageArea(at))?.Address : null,
-            Annotation = _pointer.IsDragging ? null : view.Annotations.At(OnPageArea(at), _dpiScale),
+            Address = shape == PointerShape.Link && !view.Annotations.CanMove(annotation) ? view.Text.LinkAt(OnPageArea(at))?.Address : null,
+            Annotation = _pointer.IsDragging ? null : annotation,
+            Stroke = shape == PointerShape.Draw && _tool is { Kind: not AnnotationKind.Note } ? Math.Max(1, (int)MathF.Round(_tool.Style.Width * view.Viewport.Layout[view.Viewport.ToPage(OnPageArea(at)).Page].Scale)) : 0,
         };
     }
 
@@ -988,7 +1021,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return null;
         }
 
-        PInvoke.SetCursor(_cursors.Get(_hover.Shape));
+        PInvoke.SetCursor(_cursors.Get(_hover.Shape, _hover.Stroke));
         return 1;
     }
 
@@ -1062,7 +1095,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return;
         }
 
-        _rename?.Hide();
+        EndRename(accept: true);
         var area = PageArea().Size;
         _cache.Limit = Math.Clamp((long)(CachedScreens * 4 * area.Width * area.Height), LeastCache, CacheLimit);
         _view?.Viewport.Resize(PageArea().Size, PixelsPerPoint, AnnotateRow.Height);
@@ -1133,6 +1166,25 @@ internal sealed unsafe partial class MainWindow : IDisposable
             PInvoke.DwmFlush(); // waits for the screen, so each of its frames gets one step
             Redraw();
         }
+
+        PInvoke.SetTimer(Handle, PauseTimer, PauseMilliseconds, null);
+        PInvoke.SetTimer(Handle, LongPauseTimer, LongPauseMilliseconds, null);
+    }
+
+    private void FreeMemory(nuint timer)
+    {
+        PInvoke.KillTimer(Handle, timer); // painting starts it again
+        if (timer == PauseTimer)
+        {
+            _frame?.Dispose();
+            _frame = null;
+            _view?.DropUnusedTiles();
+        }
+        else
+        {
+            _cache.DropUnused(_ => true);
+            _view?.FreePictures();
+        }
     }
 
     private void Compose(DibSurface frame)
@@ -1148,9 +1200,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 _selectionBar = null;
             }
 
-            if ((SelectionBarBounds, view.Notice != null) != _tipsFor)
+            var tipsFor = (SelectionBarBounds, view.Notice != null, _editing != null, StyledWidth?.Kind);
+            if (tipsFor != _tipsFor)
             {
-                _tipsFor = (SelectionBarBounds, view.Notice != null);
+                _tipsFor = tipsFor;
                 UpdateToolTips();
             }
 
@@ -1193,13 +1246,20 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (ShowsAnnotateBar)
         {
-            AnnotateBar.Draw(frame, AnnotateRow, _dpiScale, _palette, AnnotateState);
+            AnnotateBar.Draw(frame, AnnotateRow, _dpiScale, _palette, AnnotateState, _text);
+        }
+
+        var hasBars = ShowsBar || ShowsAnnotateBar;
+        if (hasBars)
+        {
+            var line = Math.Max(1, (int)_dpiScale);
+            frame.Fill(new Rectangle(0, AnnotateRow.Bottom - line, frame.Size.Width, line), _palette.Line);
         }
 
         if (!_isFullScreen)
         {
             var titles = _tabs.ConvertAll(t => (t.Annotations.CanSave ? "\u25CF " : string.Empty) + Path.GetFileName(t.Path));
-            TitleBar.Draw(frame, _dpiScale, _palette, new TitleBarState(titles, ActiveTab, IsMaximized, _hover.Command, _hover.Tab), _text);
+            TitleBar.Draw(frame, _dpiScale, _palette, new TitleBarState(titles, ActiveTab, IsMaximized, !_settings.ShowToolbar, hasBars, _hover.Command, _hover.Tab), _text);
         }
 
         if (OptionsBounds is { } options)
@@ -1276,5 +1336,5 @@ internal sealed unsafe partial class MainWindow : IDisposable
         return point;
     }
 
-    private static bool IsDown(int key) => PInvoke.GetKeyState(key) < 0;
+    private bool IsDown(int key) => _actions.IsKeyDown(key);
 }

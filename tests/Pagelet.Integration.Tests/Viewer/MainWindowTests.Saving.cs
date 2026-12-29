@@ -11,6 +11,28 @@ namespace Pagelet.Integration.Tests.Viewer;
 
 public sealed partial class MainWindowTests
 {
+    [Test]
+    public void DiscardChanges_AfterASave_KeepsWhatWasSavedAndCanBeRedone()
+    {
+        OpenArticle();
+        AddRectangle();
+        WithKey(VkControl, () => Key('S'));
+        PumpUntil(() => !Notes.CanSave);
+        Key(VkF6);
+        Notes.Add(new NewAnnotation(AnnotationKind.Rectangle, 0, [new(10, 10), new(50, 50)], 0xFFFF0000, 2));
+        Notes.Add(new NewAnnotation(AnnotationKind.Rectangle, 0, [new(60, 60), new(90, 90)], 0xFFFF0000, 2));
+        PumpUntil(() => !Notes.IsWaiting);
+        var before = Notes.On(0).Length;
+
+        Click(ViewCommand.DiscardChanges);
+        PumpUntil(() => !Notes.IsWaiting);
+        var (after, isUnsaved) = (Notes.On(0).Length, Notes.HasChanges);
+        WithKey(VkControl, () => Key('Y'));
+        PumpUntil(() => !Notes.IsWaiting);
+
+        Assert.That((before, after, isUnsaved, Notes.On(0).Length), Is.EqualTo((3, 1, false, 2)));
+    }
+
     private string ChangesPath => Path.Combine(_folder.Path, "changes");
 
     private string CopyPath => Path.Combine(_folder.Path, "copy.pdf");
@@ -119,6 +141,22 @@ public sealed partial class MainWindowTests
             Assert.That(shown, Is.EqualTo(6));
             Assert.That(_saved!.SidebarPanel, Is.EqualTo(SidebarPanel.Bookmarks));
         }
+    }
+
+    [Test]
+    public void BookmarksPanel_ClickElsewhereWhileRenaming_KeepsTheNewName()
+    {
+        Open(TestPdf.WithPages(9));
+        Key(VkF9);
+        Click(ViewCommand.ShowBookmarks);
+        Pump();
+        PressBookmark(1);
+
+        Drag(BookmarkRow(60), BookmarkRow(60));
+        SetWindowTextW(Editor, "Start");
+        Drag(OnPage(0, 300, 300), OnPage(0, 300, 300));
+
+        Assert.That(() => PumpUntil(() => BookmarkTitles is ["Start"]), Throws.Nothing);
     }
 
     [Test]

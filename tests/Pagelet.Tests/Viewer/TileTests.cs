@@ -79,6 +79,27 @@ public sealed class TileTests
     }
 
     [Test]
+    public void DropUnused_AfterAFrame_KeepsWhatItShowedAndOtherDocuments()
+    {
+        using var cache = new TileCache(limit: 10_000);
+        var other = new TileImage(new TileRequest(Page with { Document = 7 }, new Rectangle(0, 0, 10, 10)));
+        cache.Add(Tile(0));
+        cache.Add(Tile(1));
+        cache.Add(other);
+        cache.BeginFrame();
+        cache.Find(Page);
+
+        cache.DropUnused(k => k.Document == Page.Document);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(cache.Count, Is.EqualTo(2));
+            Assert.That(cache.Find(Page with { Page = 1 }), Is.Null);
+            Assert.That(cache.Find(other.Key), Is.SameAs(other));
+        }
+    }
+
+    [Test]
     public void StandIns_SamePageAtAnotherZoom_AreFoundUntilDropped()
     {
         using var cache = new TileCache(limit: 10_000);

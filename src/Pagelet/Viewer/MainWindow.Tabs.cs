@@ -1,6 +1,7 @@
 using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Native;
+using Pagelet.Settings;
 using Windows.Win32;
 using Windows.Win32.Graphics.Gdi;
 
@@ -20,20 +21,21 @@ internal sealed unsafe partial class MainWindow
     private readonly TileCache _cache = new(CacheLimit);
     // Changed files being opened anew, by the view that stays on screen until they are ready.
     private readonly Dictionary<DocumentView, DocumentView> _successors = [];
+    private readonly Stack<(string Path, int Index)> _closedTabs = [];
     private DocumentView? _view;
     private InlineEdit? _password;
 
     // For tests, like View.
     public IReadOnlyList<DocumentView> Tabs => _tabs;
 
-    public IReadOnlyList<TabItem> TabItems => TitleBar.Tabs(ClientSize.Width, _dpiScale, _tabs.Count, ActiveTab);
+    public IReadOnlyList<TabItem> TabItems => TitleBar.Tabs(ClientSize.Width, _dpiScale, _tabs.Count, ActiveTab, !_settings.ShowToolbar);
 
     private int ActiveTab => _view == null ? -1 : _tabs.IndexOf(_view);
 
     // The worker may have been started before this window existed, to have the first page sooner.
-    public void Open(string path, DocumentWorker? worker = null)
+    public void Open(string path, DocumentWorker? worker = null, int place = int.MaxValue)
     {
-        var index = _tabs.FindIndex(t => t.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+        var index = FindTab(path);
         if (index >= 0 && _tabs[index].Error == null)
         {
             worker?.Dispose();
@@ -41,7 +43,40 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        var view = NewView(path, worker ?? new DocumentWorker(path, _actions.Changes));
+        var view = NewTab(path, worker ?? new DocumentWorker(path, _actions.Changes));
+        if (index >= 0)
+        {
+            Replace(_tabs[index], view);
+        }
+        else
+        {
+            index = Math.Min(place, _tabs.Count);
+            _tabs.Insert(index, view);
+        }
+
+        Activate(index);
+    }
+
+    // The tabs of the last session, none of them on screen yet. A file is read when its tab is first looked at,
+    // unless its worker is already at it. True if that one is among them.
+    public bool Restore(Session session, string? started, DocumentWorker? worker)
+    {
+        var isFound = false;
+        foreach (var path in session.Paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var isStarted = worker != null && path.Equals(started, StringComparison.OrdinalIgnoreCase);
+            isFound |= isStarted;
+            _tabs.Add(NewTab(path, isStarted ? worker! : new DocumentWorker(path, _actions.Changes, isDeferred: true)));
+        }
+
+        return isFound;
+    }
+
+    private int FindTab(string path) => _tabs.FindIndex(t => t.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+
+    private DocumentView NewTab(string path, DocumentWorker worker)
+    {
+        var view = NewView(path, worker);
         if (_actions.RecallDocument(path) is { } state)
         {
             view.Restore(state);
@@ -51,17 +86,7 @@ internal sealed unsafe partial class MainWindow
             view.Viewport.SetZoom(StartZoom);
         }
 
-        if (index >= 0)
-        {
-            Replace(_tabs[index], view);
-        }
-        else
-        {
-            index = _tabs.Count;
-            _tabs.Add(view);
-        }
-
-        Activate(index);
+        return view;
     }
 
     private DocumentView NewView(string path, DocumentWorker worker, bool triedPassword = false)
@@ -87,6 +112,7 @@ internal sealed unsafe partial class MainWindow
                 _view.Rest();
             }
 
+            view?.Load();
             (_view, _selectionBar) = (view, null);
             _pointer = view == null ? null : NewPointer(view);
             PInvoke.SetWindowText(Handle, view == null ? "Pagelet" : $"{Path.GetFileName(view.Path)} - Pagelet");
@@ -118,9 +144,42 @@ internal sealed unsafe partial class MainWindow
         }
     }
 
+    // Stops where the reader cancels. The tab on screen goes last, so the others are not opened just to be closed.
+    private void CloseTabs(IEnumerable<DocumentView> views, DocumentView? stay = null)
+    {
+        EndEditing(accept: true);
+        var closing = views.OrderBy(v => v == _view).ToList();
+        if (stay != null && _view != null && closing.Contains(_view))
+        {
+            Activate(_tabs.IndexOf(stay));
+        }
+
+        foreach (var view in closing)
+        {
+            if (AskToSave(view))
+            {
+                Close(view);
+            }
+            else if (!_closing.ContainsKey(view))
+            {
+                return;
+            }
+        }
+    }
+
+    // Where it was, at the page it was left at.
+    private void ReopenTab()
+    {
+        if (_closedTabs.TryPop(out var closed))
+        {
+            Open(closed.Path, place: closed.Index);
+        }
+    }
+
     private void Close(DocumentView view)
     {
         var index = _tabs.IndexOf(view);
+        _closedTabs.Push((view.Path, index));
         KeepStates([view]);
         _tabs.RemoveAt(index);
         Activate(view == _view ? Math.Min(index, _tabs.Count - 1) : ActiveTab);
@@ -139,6 +198,12 @@ internal sealed unsafe partial class MainWindow
 
         DropSuccessor(old);
         old.Dispose();
+    }
+
+    private void KeepTabs()
+    {
+        KeepStates(_tabs);
+        _actions.KeepSession(_settings.RememberTabs ? new Session([.. _tabs.Select(t => t.Path)], Math.Max(0, ActiveTab)) : Session.Empty);
     }
 
     private void KeepStates(IEnumerable<DocumentView> views)

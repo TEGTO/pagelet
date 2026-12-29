@@ -85,6 +85,7 @@ typedef enum
     PGL_RECTANGLE = 7,
     PGL_ARROW = 8,
     PGL_SQUIGGLY = 9,
+    PGL_FILLED_RECTANGLE = 10,
 } pgl_annotation_kind;
 
 // One line per visible annotation, the topmost last: "id kind color width x0 y0 x1 y1 lines (count x y x y ...)... author", 0x1E, text.
@@ -95,7 +96,7 @@ typedef struct
 {
     int kind;
     int color; // 0xRRGGBB
-    float width;
+    float width; // of the line, or the font size of a text box, in points
     int point_count;
 } pgl_annotation;
 
@@ -104,8 +105,8 @@ PGL_API pgl_status pgl_begin_edit(pgl_document *document, int first_page, int la
 PGL_API pgl_status pgl_end_edit(pgl_document *document, int keep);
 // points: the top left corner of a note, the ends of an arrow, the line of a pen, two corners of each marked line or box.
 PGL_API pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text, const char *author);
-// -1 and NULL leave the colour, text and area as they are. Only notes, text boxes and rectangles have an area to set.
-PGL_API pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, const char *text, const float *area);
+// -1, 0 and NULL leave the colour, width, text and area as they are. Only notes, text boxes and rectangles have an area to set.
+PGL_API pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, float width, const char *text, const float *area);
 PGL_API pgl_status pgl_move_annotation(pgl_document *document, int page, int id, float dx, float dy);
 PGL_API pgl_status pgl_delete_annotation(pgl_document *document, int page, int id);
 PGL_API pgl_status pgl_edit_state(pgl_document *document, int *can_undo, int *can_redo);

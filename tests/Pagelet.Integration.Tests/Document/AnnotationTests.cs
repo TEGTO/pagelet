@@ -28,6 +28,7 @@ public sealed class AnnotationTests
     [TestCase(nameof(AnnotationKind.Pen))]
     [TestCase(nameof(AnnotationKind.TextBox))]
     [TestCase(nameof(AnnotationKind.Rectangle))]
+    [TestCase(nameof(AnnotationKind.FilledRectangle))]
     [TestCase(nameof(AnnotationKind.Arrow))]
     public void Add_EachKind_IsReadBackAfterSavingAndDrawn(string name)
     {
@@ -47,7 +48,7 @@ public sealed class AnnotationTests
             Assert.That(annotation.Kind, Is.EqualTo(kind));
             Assert.That(annotation.Color, Is.EqualTo(ToolStyles.Red));
             Assert.That(annotation.Text, Is.EqualTo(Text));
-            Assert.That(annotation.Width, Is.EqualTo(kind.HasWidth() ? 3 : annotation.Width));
+            Assert.That(annotation.Width, Is.EqualTo(kind.HasWidth() ? New(kind).Width : annotation.Width));
             Assert.That(annotation.Area.Location.X, Is.EqualTo(100).Within(15));
             Assert.That(annotation.Area.Location.Y, Is.EqualTo(200).Within(12));
             Assert.That(Colored(saved), Is.GreaterThan(20));
@@ -58,6 +59,7 @@ public sealed class AnnotationTests
     [TestCase(nameof(AnnotationKind.Pen))]
     [TestCase(nameof(AnnotationKind.TextBox))]
     [TestCase(nameof(AnnotationKind.Rectangle))]
+    [TestCase(nameof(AnnotationKind.FilledRectangle))]
     [TestCase(nameof(AnnotationKind.Arrow))]
     public void Move_EachMovableKind_ShiftsItsArea(string name)
     {
@@ -81,6 +83,7 @@ public sealed class AnnotationTests
     [TestCase(nameof(AnnotationKind.Pen))]
     [TestCase(nameof(AnnotationKind.TextBox))]
     [TestCase(nameof(AnnotationKind.Rectangle))]
+    [TestCase(nameof(AnnotationKind.FilledRectangle))]
     public void Change_AreaOfEachResizableKind_FillsTheNewArea(string name)
     {
         using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
@@ -96,6 +99,54 @@ public sealed class AnnotationTests
             Assert.That(area.Top, Is.EqualTo(wanted.Top).Within(4));
             Assert.That(area.Right, Is.EqualTo(wanted.Right).Within(4));
             Assert.That(area.Bottom, Is.EqualTo(wanted.Bottom).Within(4));
+        }
+    }
+
+    [Test]
+    public void Change_ColorOfAFilledRectangle_RecolorsAllOfIt()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+        Add(document, AnnotationKind.FilledRectangle);
+        var red = Colored(document);
+
+        document.Edit(0, 0, () => document.Change(document.ReadAnnotations(0)[0], color: ToolStyles.Black));
+
+        var changed = document.ReadAnnotations(0).Single();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(red, Is.GreaterThan(5000));
+            Assert.That(Colored(document), Is.Zero);
+            Assert.That((changed.Kind, changed.Color), Is.EqualTo((AnnotationKind.FilledRectangle, ToolStyles.Black)));
+        }
+    }
+
+    [Test]
+    public void Add_Arrow_HasAnOpenHead()
+    {
+        var path = _folder.Write("a.pdf", TestPdf.WithPages(1));
+        using (var document = PdfDocument.Open(path))
+        {
+            Add(document, AnnotationKind.Arrow);
+            PdfSaver.Save(document);
+        }
+
+        Assert.That(File.ReadAllText(path), Does.Contain("/OpenArrow").And.Not.Contain("/ClosedArrow"));
+    }
+
+    [Test]
+    public void Arrow_AddedThenMoved_KeepsRoundEnds()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+
+        document.Edit(0, 0, () => document.Add(New(AnnotationKind.Arrow) with { Points = [new(200, 400), new(400, 400)], Width = 20 }));
+        var added = LeftmostRed(document, 400);
+        document.Edit(0, 0, () => document.Move(document.ReadAnnotations(0)[0], new SizeF(50, 0)));
+        var moved = LeftmostRed(document, 400);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(added, Is.EqualTo(190).Within(1));
+            Assert.That(moved, Is.EqualTo(240).Within(1));
         }
     }
 
@@ -234,7 +285,7 @@ public sealed class AnnotationTests
         ]));
     }
 
-    private static NewAnnotation New(AnnotationKind kind) => new(kind, 0, Corners, ToolStyles.Red, 3, Text);
+    private static NewAnnotation New(AnnotationKind kind) => new(kind, 0, Corners, ToolStyles.Red, kind == AnnotationKind.TextBox ? 16 : 3, Text);
 
     private static void Add(PdfDocument document, AnnotationKind kind) => document.Edit(0, 0, () => document.Add(New(kind)));
 
@@ -245,5 +296,9 @@ public sealed class AnnotationTests
         return pixels;
     }
 
-    private static int Colored(PdfDocument document) => Render(document, 0).Count(p => ((p >> 16) & 0xFF) > (p & 0xFF) + 60);
+    private static int LeftmostRed(PdfDocument document, int y) => Array.FindIndex(Render(document, 0), y * 612, IsRed) - (y * 612);
+
+    private static int Colored(PdfDocument document) => Render(document, 0).Count(IsRed);
+
+    private static bool IsRed(uint pixel) => ((pixel >> 16) & 0xFF) > (pixel & 0xFF) + 60;
 }

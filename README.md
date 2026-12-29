@@ -10,8 +10,8 @@ A small, fast PDF reader for Windows with annotations and bookmarks. One native 
 
 | Feature | What it does |
 |---|---|
-| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, one or more pages side by side, full screen, dark mode, smooth scrolling. PDFs reopen where you left them |
-| Annotate | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle and arrow, with undo and redo |
+| Read | Tabs, contents, thumbnails, search, links, zoom, rotation, one or more pages side by side, full screen, dark mode, smooth scrolling. Tabs and PDFs reopen where you left them |
+| Annotate | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, filled rectangle and arrow, with undo and redo |
 | Bookmarks | Ctrl+B marks the place; they are listed in the sidebar |
 | Works elsewhere | Annotations and bookmarks are saved the standard PDF way, so other readers show them |
 | Safe saving | Changes are appended to the PDF and checked before the file is replaced. Or keep them outside the PDF and never touch it |
@@ -36,7 +36,9 @@ Setup installs Pagelet for the current user, with a Start menu shortcut and an "
 
 | Key | Action |
 |---|---|
-| Ctrl+O / Ctrl+W | Open / close tab |
+| Ctrl+O or Ctrl+T | Open |
+| Ctrl+W / Ctrl+Shift+W | Close tab / all tabs |
+| Ctrl+Shift+T | Reopen the closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+S / Ctrl+Shift+S | Save / save a copy |
 | Ctrl+F, F3 / Shift+F3 | Search, next / previous match |
@@ -45,7 +47,7 @@ Setup installs Pagelet for the current user, with a Start menu shortcut and an "
 | Ctrl+0 / Ctrl+1 / Ctrl+2 | Fit page / 100% / fit width |
 | Ctrl+Shift+plus / Ctrl+Shift+minus | Rotate right / left |
 | Ctrl+B | Add or remove a bookmark |
-| H U S G N P T R A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, arrow |
+| H U S G N P T R F A | Highlight, underline, strikeout, squiggly, note, pen, text box, rectangle, filled rectangle, arrow |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward after following a link |
 | D | Dark mode |

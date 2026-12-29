@@ -48,10 +48,19 @@ internal sealed record AppSettings
 
     public bool ShowScrollBars { get; init; } = true;
 
+    // Without it the bar still comes while something in it is used.
+    public bool ShowToolbar { get; init; } = true;
+
+    // Opens the tabs again that were open when the window was closed.
+    public bool RememberTabs { get; init; } = true;
+
     // Of new annotations; empty for the name of the Windows user.
     public string Author { get; init; } = string.Empty;
 
     public bool DarkPages { get; init; }
+
+    // Comes back when dark mode is switched off.
+    public Theme ThemeBefore { get; init; } = Theme.Windows;
 
     public bool ShowSidebar { get; init; }
 
