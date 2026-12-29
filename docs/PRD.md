@@ -25,7 +25,7 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 | G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M6: 69 MB in total; a minimized scan falls from 72 to 18 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
 | G5 | Scroll and zoom | 95% of frames < 16 ms (M6: 4 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M7: 7.2 MB for Pagelet and its licence texts; Velopack adds a 3.9 MB updater beside it, about 11 MB together) |
+| G6 | Installed size | < 10 MB (M7: 7.2 MB for Pagelet and its licence texts; installed 17.9 MB, because Velopack keeps its updater and a packed copy beside it) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -255,7 +255,7 @@ After M7, medians of 3 runs, same machine and method. Okular was 26.07.70 this t
 
 ## 10. Packaging
 
-- Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes.
+- Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes. Logs go with it, and with each update: they are in the install folder.
 - `./publish.sh --version X.Y.Z` tests, builds and packs. Releases come from GitHub Actions on push to `main`.
 - Update = run a newer Setup.exe.
 - The release carries the AGPL-3.0 text, MuPDF's notices and a link to the exact source, including the MuPDF version.

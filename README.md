@@ -28,9 +28,9 @@ A small, fast PDF reader for Windows with annotations and bookmarks. One native 
 
 Setup installs Pagelet for the current user, with a Start menu shortcut and an "Open with" entry for PDFs. To open PDFs with it by default: right-click a PDF → **Open with → Choose another app → Pagelet → Always**.
 
-**Update:** save your work and close Pagelet, then run the `Pagelet-win-Setup.exe` of a newer release. Pagelet does not check for updates itself.
+**Update:** save your work and close Pagelet first (Setup ends a running copy without asking), then run the `Pagelet-win-Setup.exe` of a newer release. Pagelet does not check for updates itself.
 
-**Uninstall:** Windows Settings → Apps → Installed apps → Pagelet. Settings, and annotations kept outside PDFs, stay in `%APPDATA%\pagelet`; logs in `%LOCALAPPDATA%\pagelet`.
+**Uninstall:** Windows Settings → Apps → Installed apps → Pagelet. Settings, and annotations kept outside PDFs, stay in `%APPDATA%\pagelet`; delete that folder too for a clean removal.
 
 ## Use
 
@@ -66,9 +66,9 @@ Pagelet does not print, fill in forms, sign, or edit pages.
 | First page, colour scan at 300 dpi | 424 ms | 2,234 ms | 1,537 ms |
 | Private memory, 100 pages of text | 20 MB | 42 MB | 93 MB |
 | Private memory, colour scan | 72 MB | 110 MB | 90 MB |
-| App size on disk | 7.2 MB | 27.5 MB | 782 MB |
+| App files on disk | 7.2 MB | 27.5 MB | 782 MB |
 
-The installer's updater adds another 4 MB to Pagelet. Both other readers do far more: Okular reads many formats, and SumatraPDF, built on MuPDF too, also prints.
+Installed with Setup, Pagelet takes 18 MB: the installer keeps its updater and a packed copy beside the app. Both other readers do far more: Okular reads many formats, and SumatraPDF, built on MuPDF too, also prints.
 
 <sub>Medians of 3 launches on one machine (Intel Core i5-12400F, Windows 11) with generated PDFs, measured by `tools/compare-readers.ps1`. An illustration, not a proper benchmark.</sub>
 
