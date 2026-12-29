@@ -133,6 +133,23 @@ internal sealed class Sidebar
     public (Bookmark Bookmark, Rectangle Field)? RenameAt(Point at) =>
         _panel == SidebarPanel.Bookmarks && CanEdit && RowAt(at) is { } row && PencilOf(row).Contains(at) ? (_view.Bookmarks[row], TitleOf(row, PencilOf(row).Left)) : null;
 
+    // The pencil or the bin of a row.
+    public ViewCommand? ButtonAt(Point at)
+    {
+        if (RenameAt(at) != null)
+        {
+            return ViewCommand.RenameBookmark;
+        }
+
+        var canDelete = RowAt(at) is { } row && BinOf(row).Contains(at) && _panel switch
+        {
+            SidebarPanel.Bookmarks => CanEdit,
+            SidebarPanel.Notes => NoteItems[row].Note is { } note && CanDelete(note),
+            _ => false,
+        };
+        return canDelete ? ViewCommand.Delete : null;
+    }
+
     private void ClickNote(Annotation note, bool onBin)
     {
         if (onBin && CanDelete(note))
@@ -147,7 +164,7 @@ internal sealed class Sidebar
     }
 
     // Returns the previews that still have to be rendered.
-    public List<TileRequest> Draw(DibSurface frame, Palette palette, bool darkPages, int? hoveredRow, bool isScrolling, TextPainter text)
+    public List<TileRequest> Draw(DibSurface frame, Palette palette, bool darkPages, int? hoveredRow, ViewCommand? hoveredButton, bool isScrolling, TextPainter text)
     {
         frame.Fill(_area, palette.Bar);
         var missing = new List<TileRequest>();
@@ -158,12 +175,12 @@ internal sealed class Sidebar
         }
         else if (_panel == SidebarPanel.Bookmarks)
         {
-            DrawBookmarks(frame, palette, hoveredRow, text);
+            DrawBookmarks(frame, palette, hoveredRow, hoveredButton, text);
         }
         else if (_panel == SidebarPanel.Notes)
         {
             _view.Annotations.List();
-            DrawNotes(frame, palette, hoveredRow, text);
+            DrawNotes(frame, palette, hoveredRow, hoveredButton, text);
         }
         else
         {
@@ -241,7 +258,7 @@ internal sealed class Sidebar
     private IReadOnlyList<NoteRow> NoteItems => _view.NoteList.Rows(_view.Annotations.All);
 
     // One line for each: its colour and its text or else what it is, with a bin under the mouse.
-    private void DrawNotes(DibSurface frame, Palette palette, int? hoveredRow, TextPainter text)
+    private void DrawNotes(DibSurface frame, Palette palette, int? hoveredRow, ViewCommand? hoveredButton, TextPainter text)
     {
         var notes = NoteItems;
         if (notes.Count == 0)
@@ -270,7 +287,7 @@ internal sealed class Sidebar
             text.Draw(frame.Dc, line.IsEmpty ? note.Kind.Name() : line.ToString(), TitleOf(row, BinOf(row).Left, indent), line.IsEmpty ? palette.Muted : palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
             if (row == hoveredRow && CanDelete(note))
             {
-                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row));
+                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row), hoveredButton);
             }
         }
     }
@@ -290,7 +307,7 @@ internal sealed class Sidebar
         DrawEnd(frame, palette, text, row, item.Count.ToString(CultureInfo.CurrentCulture));
     }
 
-    private void DrawBookmarks(DibSurface frame, Palette palette, int? hoveredRow, TextPainter text)
+    private void DrawBookmarks(DibSurface frame, Palette palette, int? hoveredRow, ViewCommand? hoveredButton, TextPainter text)
     {
         if (_view.Bookmarks.Count == 0)
         {
@@ -306,8 +323,8 @@ internal sealed class Sidebar
             text.Draw(frame.Dc, bookmark.Title, TitleOf(row, (isHovered ? PencilOf(row) : BinOf(row)).Left), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
             if (isHovered)
             {
-                DrawButton(frame, palette, ViewCommand.RenameBookmark, PencilOf(row));
-                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row));
+                DrawButton(frame, palette, ViewCommand.RenameBookmark, PencilOf(row), hoveredButton);
+                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row), hoveredButton);
             }
             else
             {
@@ -330,8 +347,13 @@ internal sealed class Sidebar
         frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + Scaled(8) + indent, bounds.Y + Scaled(8), Scaled(4), bounds.Height - Scaled(16)), ListArea), color);
     }
 
-    private void DrawButton(DibSurface frame, Palette palette, ViewCommand command, Rectangle bounds) =>
-        Icons.Draw(command, frame.Pixels(), frame.Size.Width, ListArea, bounds, _dpiScale * 0.85f, palette.Muted);
+    private void DrawButton(DibSurface frame, Palette palette, ViewCommand command, Rectangle bounds, ViewCommand? hovered)
+    {
+        var face = bounds;
+        face.Inflate(-Scaled(2), -Scaled(3));
+        frame.Fill(Rectangle.Intersect(face, ListArea), command == hovered ? palette.Thumb : palette.Bar);
+        Icons.Draw(command, frame.Pixels(), frame.Size.Width, ListArea, bounds, _dpiScale * 0.85f, palette.Icon);
+    }
 
     private void DrawEnd(DibSurface frame, Palette palette, TextPainter text, int row, string label)
     {

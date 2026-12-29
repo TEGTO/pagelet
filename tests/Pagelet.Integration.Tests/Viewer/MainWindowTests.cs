@@ -1207,7 +1207,11 @@ public sealed partial class MainWindowTests
         Pump();
     }
 
-    private void Key(int key) => SendMessageW(_window.Handle, WmKeyDown, key, 0);
+    private void Key(int key)
+    {
+        SetKeyboardState(PressedKeys);
+        SendMessageW(_window.Handle, WmKeyDown, key, 0);
+    }
 
     private void Type(string text)
     {

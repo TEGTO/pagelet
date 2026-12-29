@@ -100,6 +100,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
     public PointerShape Shape => _hover.Shape;
 
+    public ViewCommand? Hovered => _hover.Command;
+
     public string? Address => _hover.Address;
 
     public Rectangle? SelectionBarBounds => SelectionItems is { Count: > 0 } items ? SelectionBar.Bounds(items, _dpiScale) : null;
@@ -930,7 +932,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (!_pointer!.IsDragging && (!PageArea().Contains(at) || IsOnScrollBar(view.Viewport, at)))
         {
-            return hover with { SidebarRow = Sidebar?.RowAt(at) };
+            return Sidebar is { } sidebar ? hover with { SidebarRow = sidebar.RowAt(at), Command = sidebar.ButtonAt(at) ?? hover.Command } : hover;
         }
 
         var shape = _pointer.ShapeAt(OnPageArea(at));
@@ -1114,7 +1116,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
             UpdateHover();
             _cache.BeginFrame();
-            var thumbnails = Sidebar?.Draw(frame, _palette, _settings.DarkPages, _hover.SidebarRow, _drag == Drag.SidebarThumb, _text) ?? [];
+            var thumbnails = Sidebar?.Draw(frame, _palette, _settings.DarkPages, _hover.SidebarRow, _hover.Command, _drag == Drag.SidebarThumb, _text) ?? [];
             if (HasSidebar)
             {
                 Viewer.Sidebar.DrawItems(frame, SidebarArea, _dpiScale, _palette, _settings.SidebarPanel, _hover.Command);
