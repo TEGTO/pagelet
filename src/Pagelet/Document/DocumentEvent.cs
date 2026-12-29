@@ -1,4 +1,7 @@
 using System.Drawing;
+using Pagelet.Navigation;
+using Pagelet.Search;
+using Pagelet.Selection;
 using Pagelet.Viewer;
 
 namespace Pagelet.Document;
@@ -15,3 +18,13 @@ internal sealed record LabelsRead(string[] Labels) : DocumentEvent;
 internal sealed record TileRendered(TileImage Image) : DocumentEvent;
 
 internal sealed record TileFailed(TileKey Key, string Reason) : DocumentEvent;
+
+// Text and links of a page. Both are empty if they could not be read.
+internal sealed record PageRead(int Page, PageText Text, PageLink[] Links) : DocumentEvent;
+
+// Only sent for pages with matches.
+internal sealed record PageSearched(SearchQuery Query, int Page, TextSpan[] Matches) : DocumentEvent;
+
+internal sealed record SearchEnded(SearchQuery Query) : DocumentEvent;
+
+internal sealed record TextCopied(string Text) : DocumentEvent;

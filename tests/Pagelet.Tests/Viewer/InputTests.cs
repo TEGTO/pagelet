@@ -9,12 +9,33 @@ public sealed class InputTests
     [TestCase(0xBB, true, false, ViewCommand.ZoomIn)]
     [TestCase(0xBB, true, true, ViewCommand.RotateRight)]
     [TestCase(0x20, false, true, ViewCommand.PageUp)]
+    [TestCase('F', true, false, ViewCommand.Find)]
+    [TestCase(0x72, false, true, ViewCommand.FindPrevious)]
     public void Find_KnownKey_ReturnsItsCommand(int key, bool ctrl, bool shift, object expected) =>
         Assert.That(KeyMap.Find(key, ctrl, shift), Is.EqualTo(expected));
 
     [Test]
     public void Find_SameKeyWithOtherModifiers_ReturnsNothing() =>
         Assert.That(KeyMap.Find('D', ctrl: true, shift: false), Is.Null);
+
+    [Test]
+    public void Find_AltWithArrow_GoesBackInsteadOfScrolling() =>
+        Assert.That(KeyMap.Find(0x25, ctrl: false, shift: false, alt: true), Is.EqualTo(ViewCommand.Back));
+
+    [TestCase(1000)]
+    [TestCase(700)]
+    [TestCase(420)]
+    public void TopBar_Searching_NeverOverlapsAndStaysInTheWindow(int width)
+    {
+        var items = TopBar.Items(width, 1, searching: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(items.Zip(items.Skip(1), (a, b) => b.Bounds.Left - a.Bounds.Right), Is.All.GreaterThanOrEqualTo(0));
+            Assert.That(items[^1].Bounds.Right, Is.LessThanOrEqualTo(width));
+            Assert.That(items.Select(i => i.Command), Does.Contain(ViewCommand.CloseFind));
+        }
+    }
 
     [TestCase("150%", 1.5f)]
     [TestCase(" 80 ", 0.8f)]

@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Viewer;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -51,6 +52,37 @@ internal sealed unsafe class DibSurface : IDisposable
         {
             pixels.Slice((y * Size.Width) + box.Left, box.Width).Fill(color);
         }
+    }
+
+    // Colours the paper and leaves the ink readable, as a marker pen would. Strength is 0 to 255.
+    public void Tint(Rectangle area, uint color, int strength, bool darkPaper)
+    {
+        var pixels = Pixels();
+        var box = Rectangle.Intersect(area, new Rectangle(Point.Empty, Size));
+        var pen = Strokes.Mix(darkPaper ? 0 : 0xFFFFFFFF, color, strength);
+        uint before = 0, after = Mark(0);
+        for (var y = box.Top; y < box.Bottom; y++)
+        {
+            foreach (ref var pixel in pixels.Slice((y * Size.Width) + box.Left, box.Width))
+            {
+                if (pixel != before) // mostly runs of paper, so the last result usually fits
+                {
+                    (before, after) = (pixel, Mark(pixel));
+                }
+
+                pixel = after;
+            }
+        }
+
+        // Multiplying darkens towards the pen; on dark paper the same is done to the inverse, which lightens.
+        uint Mark(uint pixel) => darkPaper ? ~Multiply(~pixel, ~pen) | 0xFF000000 : Multiply(pixel, pen) | 0xFF000000;
+    }
+
+    private static uint Multiply(uint a, uint b)
+    {
+        return Channel(16) | Channel(8) | Channel(0);
+
+        uint Channel(int shift) => ((a >> shift) & 0xFF) * ((b >> shift) & 0xFF) / 255 << shift;
     }
 
     // Stretches a whole image over the target, or copies it when the sizes match. Only pixels inside the clip change.

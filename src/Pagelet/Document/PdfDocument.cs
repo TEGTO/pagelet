@@ -1,7 +1,10 @@
 using System.Drawing;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Pagelet.Native;
+using Pagelet.Navigation;
+using Pagelet.Selection;
 
 namespace Pagelet.Document;
 
@@ -17,6 +20,7 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     private readonly MuPdfHandle _handle;
     private readonly DocumentTraits _traits;
+    private MuPdfLetter[] _letters = new MuPdfLetter[4096];
 
     private PdfDocument(string path, MuPdfHandle handle)
     {
@@ -90,8 +94,59 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     public void AllowRender() => MuPdf.CancelRender(_handle, 0);
 
-    public string PageText(int page) =>
-        ReadText((buffer, capacity, out needed) => MuPdf.PageText(_handle, page, buffer, capacity, out needed));
+    // Null when CancelRender interrupted it.
+    public PageText? ReadPageText(int page)
+    {
+        int count;
+        while (true)
+        {
+            fixed (MuPdfLetter* start = _letters)
+            {
+                var status = MuPdf.PageLetters(_handle, page, start, _letters.Length, out count);
+                if (status == MuPdfStatus.Cancelled)
+                {
+                    return null;
+                }
+
+                Check(status);
+            }
+
+            if (count <= _letters.Length)
+            {
+                break;
+            }
+
+            _letters = new MuPdfLetter[count];
+        }
+
+        var text = new StringBuilder(count);
+        var boxes = new List<RectangleF>(count);
+        foreach (var letter in _letters.AsSpan(0, count))
+        {
+            // Broken fonts can map a glyph to anything, including half a surrogate pair.
+            var length = text.Length;
+            _ = Rune.IsValid(letter.Code) ? text.Append(new Rune(letter.Code)) : text.Append('\uFFFD');
+            for (; length < text.Length; length++)
+            {
+                boxes.Add(RectangleF.FromLTRB(letter.Left, letter.Top, letter.Right, letter.Bottom));
+            }
+        }
+
+        return new PageText(text.ToString(), [.. boxes]);
+    }
+
+    public PageLink[] ReadPageLinks(int page) =>
+        [.. ReadText((buffer, capacity, out needed) => MuPdf.PageLinks(_handle, page, buffer, capacity, out needed))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(ParseLink)];
+
+    private static PageLink ParseLink(string line)
+    {
+        var fields = line.Split(' ', 8);
+        var target = int.Parse(fields[4], CultureInfo.InvariantCulture);
+        return new PageLink(RectangleF.FromLTRB(Number(0), Number(1), Number(2), Number(3)), target, new PointF(Number(5), Number(6)), target < 0 ? fields[7] : null);
+
+        float Number(int index) => float.Parse(fields[index], CultureInfo.InvariantCulture);
+    }
 
     // One line per entry, indented by a tab per level.
     public string Contents() =>

@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Navigation;
 
 namespace Pagelet.Viewer;
 
@@ -80,6 +81,27 @@ internal sealed class Viewport
         Y = IsEmpty ? 0 : Math.Clamp(y, 0, Math.Max(0, Layout.Height - Size.Height));
     }
 
+    // Where a page is on screen.
+    public Rectangle Bounds(int page)
+    {
+        var box = Layout[page];
+        return new Rectangle(new Point(box.Left - (int)Math.Round(X), (int)(box.Top - (long)Math.Round(Y))), box.Size);
+    }
+
+    public Place Place
+    {
+        get
+        {
+            if (IsEmpty)
+            {
+                return default;
+            }
+
+            var page = Layout.PageAt(Y);
+            return new Place(page, (Y - Layout[page].Top) / Layout[page].Size.Height);
+        }
+    }
+
     public void GoTo(int page)
     {
         if (!IsEmpty)
@@ -88,11 +110,75 @@ internal sealed class Viewport
         }
     }
 
-    // Where a page is on screen.
-    public Rectangle Bounds(int page)
+    public void GoTo(Place place)
     {
-        var box = Layout[page];
-        return new Rectangle(new Point(box.Left - (int)Math.Round(X), (int)(box.Top - (long)Math.Round(Y))), box.Size);
+        var page = Layout[Math.Min(place.Page, Layout.PageCount - 1)];
+        ScrollTo(X, page.Top + (place.Offset * page.Size.Height));
+    }
+
+    // Brings a point of a page to the top of the screen.
+    public void GoTo(int page, PointF target)
+    {
+        var at = InDocument(page, new RectangleF(target, SizeF.Empty));
+        ScrollTo(at.X >= X && at.X < X + Size.Width ? X : at.X - Layout.Margin, at.Y - Layout.Margin);
+    }
+
+    // Scrolls only if the area is not on screen yet, and then to the middle.
+    public void Reveal(int page, RectangleF area)
+    {
+        var at = InDocument(page, area);
+        ScrollTo(Centred(at.X, at.Size.Width, X, Size.Width), Centred(at.Y, at.Size.Height, Y, Size.Height));
+
+        static double Centred(double start, float length, double position, int view) =>
+            start >= position && start + length <= position + view ? position : start + ((length - view) / 2);
+    }
+
+    // The page at a point on screen, or the nearest one above, and the point on it: unrotated, in points.
+    public (int Page, PointF At) ToPage(Point screen)
+    {
+        var page = Layout.PageAt(Y + screen.Y);
+        var bounds = Bounds(page);
+        var scale = Layout[page].Scale;
+        float x = (screen.X - bounds.X) / scale, y = (screen.Y - bounds.Y) / scale;
+        var size = _pages[page];
+        return (page, Rotation switch
+        {
+            90 => new PointF(y, size.Height - x),
+            180 => new PointF(size.Width - x, size.Height - y),
+            270 => new PointF(size.Width - y, x),
+            _ => new PointF(x, y),
+        });
+    }
+
+    public Rectangle ToScreen(int page, RectangleF area)
+    {
+        var bounds = Bounds(page);
+        var scaled = Scaled(page, area);
+        return Rectangle.FromLTRB(
+            bounds.X + (int)MathF.Floor(scaled.Left), bounds.Y + (int)MathF.Floor(scaled.Top),
+            bounds.X + (int)MathF.Ceiling(scaled.Right), bounds.Y + (int)MathF.Ceiling(scaled.Bottom));
+    }
+
+    // The top left corner in pixels from the start of the document. Doubles: long documents are beyond what a float counts exactly.
+    private (double X, double Y, SizeF Size) InDocument(int page, RectangleF area)
+    {
+        var scaled = Scaled(page, area);
+        return (Layout[page].Left + (double)scaled.Left, Layout[page].Top + (double)scaled.Top, scaled.Size);
+    }
+
+    // Pixels from the top left of the rotated page.
+    private RectangleF Scaled(int page, RectangleF area)
+    {
+        var size = _pages[page];
+        var turned = Rotation switch
+        {
+            90 => new RectangleF(size.Height - area.Bottom, area.Left, area.Height, area.Width),
+            180 => new RectangleF(size.Width - area.Right, size.Height - area.Bottom, area.Width, area.Height),
+            270 => new RectangleF(area.Top, size.Width - area.Right, area.Height, area.Width),
+            _ => area,
+        };
+        var scale = Layout[page].Scale;
+        return new RectangleF(turned.X * scale, turned.Y * scale, turned.Width * scale, turned.Height * scale);
     }
 
     private void Change(Action change, Point anchor)

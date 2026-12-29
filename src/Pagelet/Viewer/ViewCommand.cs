@@ -21,12 +21,23 @@ internal enum ViewCommand
     PageDown,
     Start,
     End,
+    Find,
+    MatchCase,
+    FindPrevious,
+    FindNext,
+    CloseFind,
+    Copy,
+    SelectAll,
+    Cancel,
+    Back,
+    Forward,
 }
 
 internal static class KeyMap
 {
     private const int Shift = 0x100;
     private const int Ctrl = 0x200;
+    private const int Alt = 0x400;
 
     // Virtual key codes; the numeric keypad has its own for digits, plus and minus.
     private static readonly Dictionary<int, ViewCommand> Keys = new()
@@ -58,11 +69,19 @@ internal static class KeyMap
         [0x26] = ViewCommand.LineUp,
         [0x27] = ViewCommand.ScrollRight,
         [0x28] = ViewCommand.LineDown,
+        [Ctrl | 'F'] = ViewCommand.Find,
+        [0x72] = ViewCommand.FindNext,
+        [Shift | 0x72] = ViewCommand.FindPrevious,
+        [Ctrl | 'C'] = ViewCommand.Copy,
+        [Ctrl | 'A'] = ViewCommand.SelectAll,
+        [0x1B] = ViewCommand.Cancel,
+        [Alt | 0x25] = ViewCommand.Back,
+        [Alt | 0x27] = ViewCommand.Forward,
     };
 
-    public static ViewCommand? Find(int virtualKey, bool ctrl, bool shift)
+    public static ViewCommand? Find(int virtualKey, bool ctrl, bool shift, bool alt = false)
     {
-        var key = virtualKey | (ctrl ? Ctrl : 0) | (shift ? Shift : 0);
+        var key = virtualKey | (ctrl ? Ctrl : 0) | (shift ? Shift : 0) | (alt ? Alt : 0);
         return Keys.TryGetValue(key, out var command) ? command : null;
     }
 }

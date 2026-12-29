@@ -145,4 +145,75 @@ public sealed class ViewportTests
         var bounds = _viewport.Bounds(page);
         return (page, (point.Y - bounds.Top) / (double)bounds.Height);
     }
+
+    [Test]
+    public void ToPage_EveryRotation_UndoesToScreen([Values(0, 90, 180, 270)] int rotation)
+    {
+        _viewport.Rotate(rotation);
+        _viewport.GoTo(2);
+
+        var screen = _viewport.ToScreen(2, new RectangleF(100, 200, 40, 20));
+        var (page, at) = _viewport.ToPage(new Point(screen.X + (screen.Width / 2), screen.Y + (screen.Height / 2)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page, Is.EqualTo(2));
+            Assert.That(at.X, Is.EqualTo(120).Within(2));
+            Assert.That(at.Y, Is.EqualTo(210).Within(2));
+        }
+    }
+
+    [Test]
+    public void ToScreen_TurnedRight_PutsTheTopLeftCornerAtTheTopRight()
+    {
+        _viewport.Rotate(90);
+        var page = _viewport.Bounds(0);
+        var corner = _viewport.ToScreen(0, new RectangleF(0, 0, 10, 10));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(corner.Right, Is.EqualTo(page.Right).Within(1));
+            Assert.That(corner.Top, Is.EqualTo(page.Top).Within(1));
+        }
+    }
+
+    [Test]
+    public void Reveal_AreaOnScreen_DoesNotScroll()
+    {
+        _viewport.Reveal(0, new RectangleF(10, 100, 50, 10));
+
+        Assert.That(_viewport.Y, Is.Zero);
+    }
+
+    [Test]
+    public void Reveal_AreaElsewhere_BringsItToTheMiddle()
+    {
+        _viewport.Reveal(4, new RectangleF(10, 300, 50, 10));
+
+        Assert.That(_viewport.ToScreen(4, new RectangleF(10, 300, 50, 10)).Top, Is.EqualTo(204).Within(1));
+    }
+
+    [Test]
+    public void GoTo_PointOnAPage_PutsItNearTheTop()
+    {
+        _viewport.GoTo(3, new PointF(0, 500));
+
+        Assert.That(_viewport.ToScreen(3, new RectangleF(0, 500, 1, 1)).Top, Is.EqualTo(_viewport.Layout.Margin));
+    }
+
+    [Test]
+    public void GoTo_PlaceAfterZooming_ReturnsToTheSameLine()
+    {
+        _viewport.GoTo(3, new PointF(0, 400));
+        var place = _viewport.Place;
+        _viewport.SetZoom(Zoom.Custom(2));
+        _viewport.GoTo(0);
+        _viewport.GoTo(place);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_viewport.Place.Page, Is.EqualTo(3));
+            Assert.That(_viewport.Place.Offset, Is.EqualTo(place.Offset).Within(0.001));
+        }
+    }
 }

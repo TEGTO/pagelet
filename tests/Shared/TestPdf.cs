@@ -146,12 +146,36 @@ internal sealed class TestPdf
         return pdf.Build();
     }
 
+    // Page 1: links to page 3 and to the web, and two that must not open; then a paragraph whose lines wrap, one inside a word.
+    // Page 2: the same paragraph again. Page 3: a chapter in the middle of the page.
+    public static byte[] Article()
+    {
+        const string Paragraph = "BT /F1 12 Tf 72 600 Td 14 TL (The quick brown fox jumps over the lazy dog and reads an exam-) Tj T* "
+            + "(ple of a paragraph that is wrapped over a few lines to be joined) Tj T* (again.) Tj ET ";
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R >>");
+        pdf.Add("<< /Type /Pages /Count 3 /Kids [5 0 R 7 0 R 9 0 R] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add(string.Join(' ', "[",
+            Link(720, "/Dest [9 0 R /XYZ 0 500 0]"),
+            Link(690, "/A << /S /URI /URI (https://example.com/a) >>"),
+            Link(660, "/A << /S /URI /URI (file:///C:/Windows/notepad.exe) >>"),
+            Link(630, "/A << /S /Launch /F (calc.exe) >>"),
+            "]"));
+        pdf.AddPage("BT /F1 12 Tf 72 755 Td 0 -30 TD (Chapter two) Tj T* (Website) Tj T* (File) Tj T* (Program) Tj ET " + Paragraph, "3 0 R", annotations: "4 0 R");
+        pdf.AddPage(Paragraph, "3 0 R");
+        pdf.AddPage("BT /F1 24 Tf 72 480 Td (Chapter two) Tj ET", "3 0 R");
+        return pdf.Build();
+
+        static string Link(int bottom, string target) => $"<< /Type /Annot /Subtype /Link /Rect [72 {bottom} 172 {bottom + 20}] /Border [0 0 0] {target} >>";
+    }
+
     private static string Picture(string color) =>
         $"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {color.Length + 1} >>\nstream\n{color}>\nendstream";
 
-    private void AddPage(string content, string font, string size = "612 792")
+    private void AddPage(string content, string font, string size = "612 792", string annotations = "[]")
     {
-        _objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size}] /Resources << /Font << /F1 {font} >> /XObject << /Im1 4 0 R /Im2 5 0 R >> >> /Contents {_objects.Count + 2} 0 R >>");
+        _objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {size}] /Resources << /Font << /F1 {font} >> /XObject << /Im1 4 0 R /Im2 5 0 R >> >> /Contents {_objects.Count + 2} 0 R /Annots {annotations} >>");
         _objects.Add($"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
     }
 

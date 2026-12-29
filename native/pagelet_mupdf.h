@@ -56,8 +56,21 @@ PGL_API pgl_status pgl_render(pgl_document *document, const pgl_view *view, unsi
 // a render that cleared it by itself would miss a cancel arriving just before it starts.
 PGL_API void pgl_cancel_render(pgl_document *document, int cancel);
 
+// One character of a page. Each line ends with PGL_LINE_END and each block of lines with PGL_PARAGRAPH_END, without a box.
+typedef struct
+{
+    int code; // Unicode
+    float x0, y0, x1, y1;
+} pgl_letter;
+
+#define PGL_LINE_END 0x0A
+#define PGL_PARAGRAPH_END 0x2029
+
+// count receives how many there are; only as many as fit are written. Can be cancelled like a render.
+PGL_API pgl_status pgl_page_letters(pgl_document *document, int page, pgl_letter *letters, int capacity, int *count);
+// One line per link: "x0 y0 x1 y1 page x y address". The page is -1 for a link out of the document, which has an address.
 // needed receives the size including the terminator; nothing is written when capacity is smaller.
-PGL_API pgl_status pgl_page_text(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);
+PGL_API pgl_status pgl_page_links(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);
 
 PGL_API pgl_status pgl_add_note(pgl_document *document, int page, float x, float y, const char *text);
 PGL_API pgl_status pgl_add_text_box(pgl_document *document, int page, float x0, float y0, float x1, float y1, const char *text);

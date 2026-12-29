@@ -127,7 +127,7 @@ pgl_status pgl_page_sizes(pgl_document *document, int first, int count, float *s
     return PGL_OK;
 }
 
-static void copy_out(fz_context *ctx, fz_buffer *text, char *buffer, size_t capacity, size_t *needed)
+void pgl_copy_out(fz_context *ctx, fz_buffer *text, char *buffer, size_t capacity, size_t *needed)
 {
     const char *content = fz_string_from_buffer(ctx, text);
     *needed = strlen(content) + 1;
@@ -140,29 +140,6 @@ pgl_status pgl_page_label(pgl_document *document, int page, char *buffer, size_t
     fz_context *ctx = document->ctx;
     fz_try(ctx)
         pdf_page_label(ctx, document->pdf, page, buffer, capacity);
-    fz_catch(ctx)
-        return pgl_caught(ctx);
-    return PGL_OK;
-}
-
-pgl_status pgl_page_text(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed)
-{
-    fz_context *ctx = document->ctx;
-    pdf_page *loaded = NULL;
-    fz_buffer *text = NULL;
-    fz_var(loaded);
-    fz_var(text);
-    fz_try(ctx)
-    {
-        loaded = pdf_load_page(ctx, document->pdf, page);
-        text = fz_new_buffer_from_page(ctx, &loaded->super, NULL);
-        copy_out(ctx, text, buffer, capacity, needed);
-    }
-    fz_always(ctx)
-    {
-        fz_drop_buffer(ctx, text);
-        pdf_drop_page(ctx, loaded);
-    }
     fz_catch(ctx)
         return pgl_caught(ctx);
     return PGL_OK;
@@ -359,7 +336,7 @@ pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, s
         text = fz_new_buffer(ctx, 256);
         outline = pdf_load_outline(ctx, document->pdf);
         append_entries(ctx, text, outline, 0);
-        copy_out(ctx, text, buffer, capacity, needed);
+        pgl_copy_out(ctx, text, buffer, capacity, needed);
     }
     fz_always(ctx)
     {

@@ -1,6 +1,7 @@
 using System.Drawing;
 using BenchmarkDotNet.Attributes;
 using Pagelet.Document;
+using Pagelet.Search;
 using Pagelet.Tests.Shared;
 
 namespace Pagelet.Perf.Tests.Benchmarks;
@@ -13,6 +14,7 @@ public class PageBenchmarks
     private string _path = null!;
     private PdfDocument _document = null!;
     private uint[] _pixels = null!;
+    private string _letters = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -20,6 +22,7 @@ public class PageBenchmarks
         _folder = new TempFolder();
         _path = _folder.Write("text.pdf", TestPdf.ForBenchmark(100));
         _document = PdfDocument.Open(_path);
+        _letters = _document.ReadPageText(1)!.Letters;
         _pixels = new uint[_size.Width * _size.Height];
     }
 
@@ -40,5 +43,8 @@ public class PageBenchmarks
     public void RenderDarkPageAt200Percent() => _document.Render(new PageView(1, 2, 0, Dark: true, new Rectangle(Point.Empty, _size)), _pixels);
 
     [Benchmark]
-    public string ReadPageText() => _document.PageText(1);
+    public int SearchPage() => TextMatcher.Find(_letters, "long report", matchCase: false).Count;
+
+    [Benchmark]
+    public object? ReadPageText() => _document.ReadPageText(1);
 }

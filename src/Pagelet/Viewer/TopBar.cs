@@ -4,7 +4,12 @@ using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
 
-internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, ViewCommand? Hovered);
+// Search is null while the search box is closed.
+internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, SearchState? Search, ViewCommand? Hovered);
+
+internal sealed record SearchState(string Summary, bool MatchCase);
+
+internal readonly record struct BarItem(ViewCommand Command, Rectangle Bounds, string Tip);
 
 // The strip above the pages. Sizes are for 96 dpi and scale with the window.
 internal static class TopBar
@@ -15,6 +20,10 @@ internal static class TopBar
     private const int Group = 14;
     private const int PageField = 120;
     private const int ZoomField = 56;
+    private const int SearchField = 250;
+    private const int MinSearchField = 150;
+    private const int SummaryWidth = 84;
+    private const int FieldPadding = 8;
 
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Left =
     [
@@ -29,53 +38,91 @@ internal static class TopBar
         (ViewCommand.DarkPages, Button, Group, "Dark pages (D)"),
     ];
 
+    private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Searching =
+    [
+        (ViewCommand.Find, SearchField, Group, "Search (Ctrl+F)"),
+        (ViewCommand.MatchCase, Button, Gap, "Match case"),
+        (ViewCommand.FindPrevious, Button, Gap, "Previous match (Shift+F3)"),
+        (ViewCommand.FindNext, Button, Gap, "Next match (F3)"),
+        (ViewCommand.CloseFind, Button, Gap, "Close search (Esc)"),
+    ];
+
     public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
 
-    public static IReadOnlyList<(ViewCommand Command, Rectangle Bounds, string Tip)> Items(float dpiScale)
+    // From left to right. In a narrow window the search box takes the place of the buttons it would cover.
+    public static IReadOnlyList<BarItem> Items(int width, float dpiScale, bool searching)
     {
-        var items = new List<(ViewCommand, Rectangle, string)>();
-        float x = 0;
-        var top = (Height96 - Button) / 2f;
-        foreach (var (command, width, before, tip) in Left)
+        var left = Arrange(Left, 0, dpiScale);
+        var field = SearchField;
+        var others = Searching.Sum(i => i.Before + i.Width) - SearchField + Group;
+        if (searching)
         {
-            x += before;
-            items.Add((command, Rectangle.Round(new RectangleF(x * dpiScale, top * dpiScale, width * dpiScale, Button * dpiScale)), tip));
-            x += width;
+            var free = (width / dpiScale) - (left[^1].Bounds.Right / dpiScale) - others;
+            field = (int)Math.Clamp(free, MinSearchField, SearchField);
         }
 
-        return items;
+        var right = searching
+            ? Arrange([.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)], (width / dpiScale) - others - field, dpiScale)
+            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)")], (width / dpiScale) - Group - Button, dpiScale);
+        return [.. left.Where(i => i.Bounds.Right <= right[0].Bounds.Left), .. right];
     }
 
-    public static ViewCommand? HitTest(Point point, float dpiScale) =>
-        Items(dpiScale).Where(i => i.Bounds.Contains(point)).Select(i => (ViewCommand?)i.Command).FirstOrDefault();
+    // Where the typed text goes: the number of matches takes the end of the field.
+    public static Rectangle SearchText(int width, float dpiScale)
+    {
+        var field = Items(width, dpiScale, searching: true).First(i => i.Command == ViewCommand.Find).Bounds;
+        return Rectangle.FromLTRB(field.Left + (int)(FieldPadding * dpiScale), field.Top, field.Right - (int)(SummaryWidth * dpiScale), field.Bottom);
+    }
 
     public static void Draw(DibSurface frame, float dpiScale, Palette palette, TopBarState state, TextPainter text)
     {
         var bar = new Rectangle(0, 0, frame.Size.Width, Height(dpiScale));
         frame.Fill(bar, palette.Bar);
-        foreach (var (command, bounds, _) in Items(dpiScale))
+        foreach (var (command, bounds, _) in Items(frame.Size.Width, dpiScale, state.Search != null))
         {
-            var field = command is ViewCommand.EditPage or ViewCommand.EditZoom;
+            var search = command == ViewCommand.Find ? state.Search : null;
+            var field = command is ViewCommand.EditPage or ViewCommand.EditZoom || search != null;
             if (command == state.Hovered || field)
             {
-                frame.Fill(Rectangle.Intersect(bounds, bar), command == state.Hovered ? palette.Hover : palette.Field);
+                frame.Fill(Rectangle.Intersect(bounds, bar), command == state.Hovered && search == null ? palette.Hover : palette.Field);
             }
 
-            if (field)
+            if (search != null)
+            {
+                var summary = Rectangle.FromLTRB(SearchText(frame.Size.Width, dpiScale).Right, bounds.Top, bounds.Right - (int)(FieldPadding * dpiScale), bounds.Bottom);
+                text.Draw(frame.Dc, search.Summary, summary, palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
+            }
+            else if (field)
             {
                 text.Draw(frame.Dc, command == ViewCommand.EditPage ? state.Page : state.Zoom, bounds, palette.Icon, DRAW_TEXT_FORMAT.DT_CENTER);
             }
             else
             {
-                var active = command switch
-                {
-                    ViewCommand.FitWidth => state.ZoomMode == ZoomMode.FitWidth,
-                    ViewCommand.FitPage => state.ZoomMode == ZoomMode.FitPage,
-                    ViewCommand.DarkPages => state.DarkPages,
-                    _ => false,
-                };
-                Icons.Draw(command, frame.Pixels(), frame.Size.Width, bar, bounds, dpiScale, active ? Palette.Accent : palette.Icon);
+                Icons.Draw(command, frame.Pixels(), frame.Size.Width, bar, bounds, dpiScale, IsActive(command, state) ? Palette.Accent : palette.Icon);
             }
         }
+    }
+
+    private static bool IsActive(ViewCommand command, TopBarState state) => command switch
+    {
+        ViewCommand.FitWidth => state.ZoomMode == ZoomMode.FitWidth,
+        ViewCommand.FitPage => state.ZoomMode == ZoomMode.FitPage,
+        ViewCommand.DarkPages => state.DarkPages,
+        ViewCommand.MatchCase => state.Search is { MatchCase: true },
+        _ => false,
+    };
+
+    private static List<BarItem> Arrange((ViewCommand Command, int Width, int Before, string Tip)[] items, float x, float dpiScale)
+    {
+        var arranged = new List<BarItem>(items.Length);
+        var top = (Height96 - Button) / 2f;
+        foreach (var (command, width, before, tip) in items)
+        {
+            x += before;
+            arranged.Add(new BarItem(command, Rectangle.Round(new RectangleF(x * dpiScale, top * dpiScale, width * dpiScale, Button * dpiScale)), tip));
+            x += width;
+        }
+
+        return arranged;
     }
 }

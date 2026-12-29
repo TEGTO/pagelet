@@ -41,6 +41,19 @@ internal sealed unsafe class TextPainter(float dpiScale) : IDisposable
         PInvoke.SelectObject(dc, previous);
     }
 
+    public int Width(HDC dc, string text)
+    {
+        var previous = PInvoke.SelectObject(dc, new HGDIOBJ(Font.Value));
+        SIZE size;
+        fixed (char* start = text)
+        {
+            PInvoke.GetTextExtentPoint32W(dc, start, text.Length, &size);
+        }
+
+        PInvoke.SelectObject(dc, previous);
+        return size.cx;
+    }
+
     public static COLORREF ColorRef(uint argb) => new(((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF));
 
     public void Dispose() => PInvoke.DeleteObject(new HGDIOBJ(Font.Value));

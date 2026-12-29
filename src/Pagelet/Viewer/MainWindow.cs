@@ -12,6 +12,9 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
+// What the window does outside itself.
+internal sealed record WindowActions(Action<AppSettings> SaveSettings, Action<string> OpenAddress, Action<string> CopyText);
+
 internal sealed unsafe class MainWindow : IDisposable
 {
     private const uint WmDocumentReady = PInvoke.WM_APP;
@@ -19,6 +22,11 @@ internal sealed unsafe class MainWindow : IDisposable
     private const int VkControl = 0x11;
     private const int MkShift = 0x4;
     private const int MkControl = 0x8;
+    private const int VkMenu = 0x12;
+    private const int VkReturn = 0x0D;
+    private const int VkSpace = 0x20;
+    private const nuint EdgeTimer = 1;
+    private const uint EdgeTimerMilliseconds = 15;
     private const int WheelNotch = 120;
     private const float WheelStep = 110;
     private const float LineStep = 48;
@@ -28,20 +36,30 @@ internal sealed unsafe class MainWindow : IDisposable
     private enum Drag
     {
         None,
-        Page,
         VerticalThumb,
         HorizontalThumb,
     }
 
     private readonly NativeWindow _window;
-    private readonly Action<AppSettings> _saveSettings;
+    private readonly WindowActions _actions;
     private AppSettings _settings;
     private DocumentView? _view;
     private Palette _palette;
     private float _dpiScale;
     private TextPainter _text;
+    private Cursors _cursors;
     private DibSurface? _frame;
     private InlineEdit? _edit;
+    private Action<string> _acceptEdit = _ => { };
+    private InlineEdit? _search;
+    private bool _matchCase;
+    private int _searchFrom;
+    private PagePointer? _pointer;
+    private PointerShape _shape;
+    private Point? _mouse;
+    private string? _address;
+    private SelectionBarState? _selectionBar;
+    private bool _onSelectionBar;
     private BarToolTips? _tips;
     private ViewCommand? _hovered;
     private Drag _drag;
@@ -49,15 +67,16 @@ internal sealed unsafe class MainWindow : IDisposable
     private double _dragX;
     private double _dragY;
 
-    public MainWindow(AppSettings settings, Action<AppSettings> saveSettings)
+    public MainWindow(AppSettings settings, WindowActions actions)
     {
         _settings = settings;
-        _saveSettings = saveSettings;
+        _actions = actions;
         _palette = Palette.For(settings.Theme);
         var bounds = new Rectangle(PInvoke.CW_USEDEFAULT, PInvoke.CW_USEDEFAULT, 1000, 1000);
         _window = new NativeWindow("Pagelet.Main", new WindowOptions(Style: WINDOW_STYLE.WS_OVERLAPPEDWINDOW | WINDOW_STYLE.WS_CLIPCHILDREN, Bounds: bounds), OnMessage);
         _dpiScale = PInvoke.GetDpiForWindow(Handle) / 96f;
         _text = new TextPainter(_dpiScale);
+        _cursors = new Cursors(_dpiScale);
         PInvoke.SetWindowText(Handle, "Pagelet");
         PInvoke.DragAcceptFiles(Handle, true);
         FitToMonitor();
@@ -69,6 +88,14 @@ internal sealed unsafe class MainWindow : IDisposable
     // For tests: what is on screen and where.
     public DocumentView? View => _view;
 
+    public PointerShape Shape => _shape;
+
+    public string? Address => _address;
+
+    public Rectangle? SelectionBarBounds => _selectionBar?.Bounds;
+
+    public IReadOnlyList<BarItem> BarItems => TopBar.Items(ClientSize.Width, _dpiScale, IsSearching);
+
     public void Show() => PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
 
     public void Open(string path) => Open(path, new DocumentWorker(path));
@@ -76,8 +103,11 @@ internal sealed unsafe class MainWindow : IDisposable
     // The worker may have been started before this window existed, to have the first page sooner.
     public void Open(string path, DocumentWorker worker)
     {
+        CloseSearch(_view);
         _view?.Dispose();
-        _view = new DocumentView(worker, path);
+        _view = new DocumentView(worker, path) { Copied = _actions.CopyText };
+        _pointer = NewPointer(_view);
+        _selectionBar = null;
         _view.Viewport.Resize(PageArea().Size, PixelsPerPoint);
         PInvoke.SetWindowText(Handle, $"{Path.GetFileName(path)} - Pagelet");
         worker.NotifyWith(() => PInvoke.PostMessage(Handle, WmDocumentReady, 0, 0));
@@ -88,15 +118,23 @@ internal sealed unsafe class MainWindow : IDisposable
     {
         _tips?.Dispose();
         _edit?.Dispose();
+        _search?.Dispose();
         _view?.Dispose();
         _window.Dispose();
         _frame?.Dispose();
+        _cursors.Dispose();
         _text.Dispose();
     }
 
     private float PixelsPerPoint => _dpiScale * 96 / 72;
 
     private int BarHeight => TopBar.Height(_dpiScale);
+
+    private bool IsSearching => _search is { IsVisible: true };
+
+    private static TimeSpan Now => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    private PagePointer NewPointer(DocumentView view) => new(view.Viewport, view.Text, _dpiScale, TimeSpan.FromMilliseconds(PInvoke.GetDoubleClickTime()));
 
     private nint? OnMessage(uint msg, WPARAM wParam, LPARAM lParam) => msg switch
     {
@@ -108,16 +146,23 @@ internal sealed unsafe class MainWindow : IDisposable
             _view?.Collect();
             Redraw();
         }),
-        PInvoke.WM_KEYDOWN => KeyDown((int)wParam.Value),
+        PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN => KeyDown((int)wParam.Value),
         PInvoke.WM_MOUSEWHEEL => Done(() => Wheel((short)(wParam.Value >> 16), ScreenPoint(lParam), (int)wParam.Value, horizontal: false)),
         PInvoke.WM_MOUSEHWHEEL => Done(() => Wheel(-(short)(wParam.Value >> 16), ScreenPoint(lParam), (int)wParam.Value, horizontal: true)),
-        PInvoke.WM_LBUTTONDOWN => Done(() => MouseDown(ClientPoint(lParam))),
+        PInvoke.WM_LBUTTONDOWN => Done(() => MouseDown(ClientPoint(lParam), ((int)wParam.Value & MkShift) != 0)),
         PInvoke.WM_MOUSEMOVE => Done(() => MouseMove(ClientPoint(lParam))),
-        PInvoke.WM_MOUSELEAVE => Done(() => Hover(null)),
-        PInvoke.WM_LBUTTONUP => Done(() => PInvoke.ReleaseCapture()),
-        PInvoke.WM_CAPTURECHANGED => Done(() => _drag = Drag.None),
+        PInvoke.WM_MOUSELEAVE => Done(MouseLeave),
+        PInvoke.WM_LBUTTONUP => Done(() => MouseUp(ClientPoint(lParam))),
+        PInvoke.WM_CAPTURECHANGED => Done(() =>
+        {
+            _drag = Drag.None;
+            _pointer?.Cancel();
+        }),
+        PInvoke.WM_SETCURSOR => SetCursor(new HWND((void*)wParam.Value), (uint)lParam.Value & 0xFFFF),
+        PInvoke.WM_TIMER => Done(ScrollAtEdge),
+        PInvoke.WM_COMMAND when wParam.Value >> 16 == PInvoke.EN_CHANGE && _search?.Handle.Value == (void*)lParam.Value => Done(SearchTextChanged),
         PInvoke.WM_DROPFILES => Done(() => Drop(new HDROP((void*)wParam.Value))),
-        PInvoke.WM_CTLCOLOREDIT => _edit?.Colors(new HDC((void*)wParam.Value), _palette),
+        PInvoke.WM_CTLCOLOREDIT => (_search?.Handle.Value == (void*)lParam.Value ? _search : _edit)?.Colors(new HDC((void*)wParam.Value), _palette),
         PInvoke.WM_SETTINGCHANGE => Done(ApplyTheme),
         PInvoke.WM_DPICHANGED => Done(() => DpiChanged((int)(wParam.Value & 0xFFFF), *(RECT*)lParam.Value)),
         PInvoke.WM_DESTROY => Done(() => PInvoke.PostQuitMessage(0)),
@@ -143,7 +188,7 @@ internal sealed unsafe class MainWindow : IDisposable
                 return;
             case ViewCommand.DarkPages:
                 _settings = _settings with { DarkPages = !_settings.DarkPages };
-                _saveSettings(_settings);
+                _actions.SaveSettings(_settings);
                 break;
             default:
                 if (_view is { Viewport.IsEmpty: false } view)
@@ -168,7 +213,7 @@ internal sealed unsafe class MainWindow : IDisposable
                 {
                     if (view.FindPage(text) is { } page)
                     {
-                        viewport.GoTo(page);
+                        view.Jump(v => v.GoTo(page));
                     }
                 });
                 break;
@@ -228,6 +273,42 @@ internal sealed unsafe class MainWindow : IDisposable
             case ViewCommand.End:
                 viewport.ScrollTo(viewport.X, viewport.Layout.Height);
                 break;
+            case ViewCommand.Back:
+                view.Back();
+                break;
+            case ViewCommand.Forward:
+                view.Forward();
+                break;
+            case ViewCommand.Copy:
+                view.Text.Copy();
+                _selectionBar = null;
+                break;
+            case ViewCommand.SelectAll:
+                view.Text.SelectAll();
+                break;
+            case ViewCommand.Cancel when view.Text.Selection is { IsEmpty: false }:
+                view.Text.Deselect();
+                _selectionBar = null;
+                break;
+            case ViewCommand.CloseFind or ViewCommand.Cancel:
+                CloseSearch(view);
+                break;
+            case ViewCommand.Find:
+                OpenSearch(viewport);
+                break;
+            case ViewCommand.FindNext or ViewCommand.FindPrevious when !IsSearching:
+                OpenSearch(viewport);
+                break;
+            case ViewCommand.FindNext:
+                view.Text.StepMatch(1);
+                break;
+            case ViewCommand.FindPrevious:
+                view.Text.StepMatch(-1);
+                break;
+            case ViewCommand.MatchCase:
+                _matchCase = !_matchCase;
+                SearchTextChanged();
+                break;
         }
     }
 
@@ -250,18 +331,82 @@ internal sealed unsafe class MainWindow : IDisposable
 
     private void Edit(ViewCommand field, string text, Action<string> accept)
     {
-        _edit ??= new InlineEdit(Handle);
-        var bounds = TopBar.Items(_dpiScale).First(i => i.Command == field).Bounds;
-        _edit.Show(bounds, text, _text, typed =>
+        _edit ??= new InlineEdit(Handle, centred: true, EditKey, lostFocus: () => _edit!.Hide());
+        _acceptEdit = accept;
+        _edit.Text = text;
+        _edit.Place(BarItems.First(i => i.Command == field).Bounds, _text);
+        _edit.Show();
+    }
+
+    // Enter accepts; Esc or a click elsewhere gives up.
+    private bool EditKey(int key)
+    {
+        if (KeyMap.Find(key, ctrl: false, shift: false) == ViewCommand.Cancel)
         {
-            accept(typed);
+            _edit!.Hide();
+            return true;
+        }
+
+        if (key != VkReturn)
+        {
+            return false;
+        }
+
+        _edit!.Hide();
+        _acceptEdit(_edit.Text);
+        Redraw();
+        return true;
+    }
+
+    private void OpenSearch(Viewport viewport)
+    {
+        _search ??= new InlineEdit(Handle, centred: false, SearchKey);
+        if (!IsSearching)
+        {
+            _searchFrom = viewport.CurrentPage;
+        }
+
+        _search.Show();
+        LayoutBar();
+        SearchTextChanged();
+    }
+
+    private void CloseSearch(DocumentView? view)
+    {
+        if (IsSearching)
+        {
+            _search!.Hide();
+            view?.Text.EndSearch();
+            LayoutBar();
+        }
+    }
+
+    private bool SearchKey(int key)
+    {
+        ViewCommand? step = IsDown(VkShift) ? ViewCommand.FindPrevious : ViewCommand.FindNext;
+        var command = key == VkReturn ? step : KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift));
+        if (command is not (ViewCommand.Find or ViewCommand.FindNext or ViewCommand.FindPrevious or ViewCommand.Cancel or ViewCommand.PageUp or ViewCommand.PageDown) || key == VkSpace)
+        {
+            return false;
+        }
+
+        Run(command == ViewCommand.Cancel ? ViewCommand.CloseFind : command.Value);
+        return true;
+    }
+
+    private void SearchTextChanged()
+    {
+        if (_view is { Viewport.IsEmpty: false } view && IsSearching)
+        {
+            _searchFrom = view.Text.Results?.Current?.Page ?? _searchFrom;
+            view.Text.Search(_search!.Text, _matchCase, _searchFrom);
             Redraw();
-        });
+        }
     }
 
     private nint? KeyDown(int key)
     {
-        if (KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift)) is not { } command)
+        if (KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift), IsDown(VkMenu)) is not { } command)
         {
             return null;
         }
@@ -292,12 +437,19 @@ internal sealed unsafe class MainWindow : IDisposable
         Redraw();
     }
 
-    private void MouseDown(Point at)
+    private void MouseDown(Point at, bool shift)
     {
         PInvoke.SetFocus(Handle);
+        if (!shift && _selectionBar is { } bar && bar.Bounds.Contains(at))
+        {
+            Run(ViewCommand.Copy);
+            return;
+        }
+
+        _selectionBar = null;
         if (at.Y < BarHeight)
         {
-            if (TopBar.HitTest(at, _dpiScale) is { } command)
+            if (CommandAt(at) is { } command)
             {
                 Run(command);
             }
@@ -316,7 +468,6 @@ internal sealed unsafe class MainWindow : IDisposable
         }
 
         (_dragStart, _dragX, _dragY) = (at, view.Viewport.X, view.Viewport.Y);
-        _drag = Drag.Page;
         if (VerticalBar(view.Viewport) is { Needed: true } vertical && at.X >= PageArea().Right - ThumbArea)
         {
             _drag = Drag.VerticalThumb;
@@ -328,6 +479,10 @@ internal sealed unsafe class MainWindow : IDisposable
             _drag = Drag.HorizontalThumb;
             JumpToThumb(horizontal, at.X, x => view.Viewport.ScrollTo(x, view.Viewport.Y));
             _dragX = HorizontalBar(view.Viewport).ThumbStart;
+        }
+        else
+        {
+            _pointer!.Press(OnPageArea(at), shift, Now);
         }
 
         PInvoke.SetCapture(Handle);
@@ -343,22 +498,61 @@ internal sealed unsafe class MainWindow : IDisposable
         }
     }
 
+    private void MouseUp(Point at)
+    {
+        var selected = _pointer is { IsSelecting: true };
+        var link = _pointer?.Release();
+        PInvoke.ReleaseCapture();
+        PInvoke.KillTimer(Handle, EdgeTimer);
+        if (_view is not { } view)
+        {
+            return;
+        }
+
+        if (link?.Address != null)
+        {
+            _actions.OpenAddress(link.Address);
+        }
+        else if (link != null)
+        {
+            view.Follow(link);
+        }
+        else if (selected && view.Text.Selection is { IsEmpty: false })
+        {
+            var bounds = SelectionBar.Place(OnPageArea(at), PageArea().Size, _dpiScale);
+            bounds.Offset(PageArea().Location);
+            _selectionBar = new SelectionBarState(bounds, view.Viewport.Place, view.Viewport.X, view.Viewport.Rotation);
+        }
+
+        Redraw();
+    }
+
     private void MouseMove(Point at)
     {
-        if (_view is { } view && _drag != Drag.None)
+        if (_mouse == null)
+        {
+            TrackLeaving();
+        }
+
+        _mouse = at;
+        if (_view is { } view && (_drag != Drag.None || _pointer!.IsDragging))
         {
             var viewport = view.Viewport;
-            int dx = at.X - _dragStart.X, dy = at.Y - _dragStart.Y;
             switch (_drag)
             {
-                case Drag.Page:
-                    viewport.ScrollTo(_dragX - dx, _dragY - dy);
-                    break;
                 case Drag.VerticalThumb:
-                    viewport.ScrollTo(viewport.X, VerticalBar(viewport).PositionFor((int)_dragY + dy));
+                    viewport.ScrollTo(viewport.X, VerticalBar(viewport).PositionFor((int)_dragY + at.Y - _dragStart.Y));
                     break;
                 case Drag.HorizontalThumb:
-                    viewport.ScrollTo(HorizontalBar(viewport).PositionFor((int)_dragX + dx), viewport.Y);
+                    viewport.ScrollTo(HorizontalBar(viewport).PositionFor((int)_dragX + at.X - _dragStart.X), viewport.Y);
+                    break;
+                default:
+                    _pointer!.Move(OnPageArea(at));
+                    if (_pointer.IsAtEdge)
+                    {
+                        PInvoke.SetTimer(Handle, EdgeTimer, EdgeTimerMilliseconds, null);
+                    }
+
                     break;
             }
 
@@ -369,32 +563,98 @@ internal sealed unsafe class MainWindow : IDisposable
         if (_tips == null && at.Y < BarHeight)
         {
             _tips = new BarToolTips(Handle);
-            _tips.Update(_dpiScale);
+            _tips.Update(BarItems);
         }
 
-        Hover(TopBar.HitTest(at, _dpiScale));
+        if (UpdateHover())
+        {
+            Redraw();
+        }
     }
 
-    private void Hover(ViewCommand? command)
+    private void MouseLeave()
     {
-        if (command == _hovered)
+        _mouse = null;
+        if (UpdateHover())
         {
-            return;
+            Redraw();
         }
+    }
 
-        _hovered = command;
-        if (command != null)
+    // The mouse may rest while the pages move under it, so painting asks too. True if something looks different now.
+    private bool UpdateHover()
+    {
+        var before = (_hovered, _shape, _address, _onSelectionBar);
+        (_hovered, _shape, _address, _onSelectionBar) = (null, PointerShape.Arrow, null, false);
+        if (_mouse is { } at)
         {
-            var track = new Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT
+            _hovered = CommandAt(at);
+            _onSelectionBar = _selectionBar is { } bar && bar.Bounds.Contains(at);
+            if (_view is { Viewport.IsEmpty: false } view && !_onSelectionBar && _drag == Drag.None && (_pointer!.IsDragging || (PageArea().Contains(at) && !IsOnScrollBar(view.Viewport, at))))
             {
-                cbSize = (uint)sizeof(Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT),
-                dwFlags = Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
-                hwndTrack = Handle,
-            };
-            PInvoke.TrackMouseEvent(ref track);
+                _shape = _pointer!.ShapeAt(OnPageArea(at));
+                _address = _shape == PointerShape.Link ? view.Text.LinkAt(OnPageArea(at))?.Address : null;
+            }
+
+            if (_shape != before._shape)
+            {
+                PInvoke.SetCursor(_cursors.Get(_shape));
+            }
         }
 
-        Redraw();
+        return before != (_hovered, _shape, _address, _onSelectionBar);
+    }
+
+    private nint? SetCursor(HWND window, uint part)
+    {
+        if (window != Handle || part != PInvoke.HTCLIENT)
+        {
+            return null;
+        }
+
+        PInvoke.SetCursor(_cursors.Get(_shape));
+        return 1;
+    }
+
+    private void ScrollAtEdge()
+    {
+        if (_pointer is { IsAtEdge: true })
+        {
+            _pointer.ScrollAtEdge();
+            Redraw();
+        }
+        else
+        {
+            PInvoke.KillTimer(Handle, EdgeTimer);
+        }
+    }
+
+    private void TrackLeaving()
+    {
+        var track = new Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT
+        {
+            cbSize = (uint)sizeof(Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT),
+            dwFlags = Windows.Win32.UI.Input.KeyboardAndMouse.TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+            hwndTrack = Handle,
+        };
+        PInvoke.TrackMouseEvent(ref track);
+    }
+
+    private ViewCommand? CommandAt(Point at) => BarItems.Where(i => i.Bounds.Contains(at)).Select(i => (ViewCommand?)i.Command).FirstOrDefault();
+
+    private bool IsOnScrollBar(Viewport viewport, Point at) =>
+        (VerticalBar(viewport).Needed && at.X >= PageArea().Right - ThumbArea) || (HorizontalBar(viewport).Needed && at.Y >= PageArea().Bottom - ThumbArea);
+
+    private Point OnPageArea(Point at) => new(at.X, at.Y - BarHeight);
+
+    // After the window or the search box changed the bar.
+    private void LayoutBar()
+    {
+        _tips?.Update(BarItems);
+        if (IsSearching)
+        {
+            _search!.Place(TopBar.SearchText(ClientSize.Width, _dpiScale), _text);
+        }
     }
 
     private void Drop(HDROP files)
@@ -413,6 +673,7 @@ internal sealed unsafe class MainWindow : IDisposable
     private void Resize()
     {
         _view?.Viewport.Resize(PageArea().Size, PixelsPerPoint);
+        LayoutBar();
         Redraw();
     }
 
@@ -421,7 +682,9 @@ internal sealed unsafe class MainWindow : IDisposable
         _dpiScale = dpi / 96f;
         _text.Dispose();
         _text = new TextPainter(_dpiScale);
-        _tips?.Update(_dpiScale);
+        _cursors.Dispose();
+        _cursors = new Cursors(_dpiScale);
+        _pointer = _view == null ? null : NewPointer(_view);
         PInvoke.SetWindowPos(Handle, HWND.Null, suggested.left, suggested.top, suggested.Width, suggested.Height,
             SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
         Resize();
@@ -479,8 +742,20 @@ internal sealed unsafe class MainWindow : IDisposable
         if (_view is { } view)
         {
             view.Collect(); // before drawing, or a finished tile would be asked for again
+            if (_selectionBar is { } selectionBar && !selectionBar.IsAt(view.Viewport))
+            {
+                _selectionBar = null;
+            }
+
+            UpdateHover();
             view.Draw(frame, area, _palette, _settings.DarkPages, _text);
             DrawScrollBars(frame, area, view.Viewport);
+            DrawAddress(frame, area);
+            if (_selectionBar != null)
+            {
+                SelectionBar.Draw(frame, _selectionBar.Value.Bounds, _dpiScale, _palette, _onSelectionBar, _text);
+            }
+
             if (view.Error != null)
             {
                 _text.Draw(frame.Dc, $"This file can't be opened: {view.Error}", area, _palette.Muted, DRAW_TEXT_FORMAT.DT_CENTER);
@@ -494,8 +769,25 @@ internal sealed unsafe class MainWindow : IDisposable
 
         var viewport = _view?.Viewport;
         var zoom = viewport is { IsEmpty: false } ? ZoomText(viewport) : string.Empty;
-        TopBar.Draw(frame, _dpiScale, _palette, new TopBarState(_view?.PageText ?? string.Empty, zoom, viewport?.Zoom.Mode ?? ZoomMode.Custom, _settings.DarkPages, _hovered), _text);
+        var search = IsSearching ? new SearchState(_view?.Text.Results?.Summary ?? string.Empty, _matchCase) : null;
+        TopBar.Draw(frame, _dpiScale, _palette, new TopBarState(_view?.PageText ?? string.Empty, zoom, viewport?.Zoom.Mode ?? ZoomMode.Custom, _settings.DarkPages, search, _hovered), _text);
         PInvoke.GdiFlush();
+    }
+
+    private void DrawAddress(DibSurface frame, Rectangle area)
+    {
+        if (_address == null)
+        {
+            return;
+        }
+
+        var padding = (int)(8 * _dpiScale);
+        var height = _text.LineHeight + padding;
+        var width = Math.Min(_text.Width(frame.Dc, _address) + (2 * padding), area.Width);
+        var box = new Rectangle(area.Left, area.Bottom - height, width, height);
+        frame.Fill(box, _palette.Bar);
+        box.Inflate(-padding, 0);
+        _text.Draw(frame.Dc, _address, box, _palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
     }
 
     private void DrawScrollBars(DibSurface frame, Rectangle area, Viewport viewport)
@@ -524,9 +816,18 @@ internal sealed unsafe class MainWindow : IDisposable
 
     private ScrollBar HorizontalBar(Viewport viewport) => new(viewport.Size.Width, viewport.Size.Width, viewport.Layout.Width, viewport.X, MinThumb);
 
+    private Size ClientSize
+    {
+        get
+        {
+            PInvoke.GetClientRect(Handle, out var client);
+            return new Size(client.Width, client.Height);
+        }
+    }
+
     private Rectangle PageArea()
     {
-        PInvoke.GetClientRect(Handle, out var client);
+        var client = ClientSize;
         return Rectangle.FromLTRB(0, Math.Min(BarHeight, client.Height), client.Width, client.Height);
     }
 

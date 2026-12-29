@@ -23,14 +23,14 @@ internal sealed unsafe class BarToolTips : IDisposable
         }
     }
 
-    public void Update(float dpiScale)
+    public void Update(IEnumerable<BarItem> items)
     {
         for (; _count > 0; _count--)
         {
             Send(PInvoke.TTM_DELTOOLW, _count - 1, Rectangle.Empty, string.Empty);
         }
 
-        foreach (var (_, bounds, tip) in TopBar.Items(dpiScale))
+        foreach (var (_, bounds, tip) in items)
         {
             Send(PInvoke.TTM_ADDTOOLW, _count++, bounds, tip);
         }

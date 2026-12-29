@@ -29,6 +29,20 @@ internal static class Icons
     // A crescent: the outer edge of one circle, closed by the edge of another shifted up and right.
     private static readonly PointF[][] Moon = [[.. Arc(7.5f, 8.5f, 6, -69, -312), .. Arc(11.1f, 4.9f, 4.4f, 42, 186)]];
 
+    private static readonly PointF[][] Glass = [Arc(6.8f, 6.8f, 4.6f, 0, 360), [new(10.2f, 10.2f), new(14, 14)]];
+    private static readonly PointF[][] Letters =
+    [
+        [new(1.5f, 12.5f), new(4.75f, 3.5f), new(8, 12.5f)], [new(2.7f, 9.5f), new(6.8f, 9.5f)], Arc(11.7f, 10, 2.5f, 0, 360), [new(14.2f, 7.3f), new(14.2f, 12.7f)],
+    ];
+
+    private static readonly PointF[][] Up = [[new(3.5f, 10.2f), new(8, 5.7f), new(12.5f, 10.2f)]];
+    private static readonly PointF[][] Down = [[new(3.5f, 5.8f), new(8, 10.3f), new(12.5f, 5.8f)]];
+    private static readonly PointF[][] Cross = [[new(4, 4), new(12, 12)], [new(12, 4), new(4, 12)]];
+    private static readonly PointF[][] Sheets =
+    [
+        [new(5.5f, 5.5f), new(13.5f, 5.5f), new(13.5f, 14), new(5.5f, 14), new(5.5f, 5.5f)], [new(3.6f, 10.5f), new(2.5f, 10.5f), new(2.5f, 2), new(10.5f, 2), new(10.5f, 3.4f)],
+    ];
+
     private static readonly Dictionary<ViewCommand, PointF[][]> Lines = new()
     {
         [ViewCommand.ZoomOut] = Minus,
@@ -38,6 +52,12 @@ internal static class Icons
         [ViewCommand.RotateLeft] = RotateLeft,
         [ViewCommand.RotateRight] = RotateRight,
         [ViewCommand.DarkPages] = Moon,
+        [ViewCommand.Find] = Glass,
+        [ViewCommand.MatchCase] = Letters,
+        [ViewCommand.FindPrevious] = Up,
+        [ViewCommand.FindNext] = Down,
+        [ViewCommand.CloseFind] = Cross,
+        [ViewCommand.Copy] = Sheets,
     };
 
     public static void Draw(ViewCommand command, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color)

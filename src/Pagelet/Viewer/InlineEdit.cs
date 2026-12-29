@@ -9,24 +9,28 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// A Windows edit box shown over a top bar field while typing: Enter accepts, Esc or a click elsewhere gives up.
+// A Windows edit box over a top bar field. The key handler sees each key first and returns whether it took it.
 internal sealed unsafe class InlineEdit : IDisposable
 {
     private const uint VkReturn = 0x0D;
     private const uint VkEscape = 0x1B;
+    private const uint LastControlLetter = 0x1A;
+    private const uint Backspace = 0x08;
 
     private readonly GCHandle _self;
     private readonly HWND _parent;
-    private Action<string>? _accept;
+    private readonly Func<int, bool> _key;
+    private readonly Action? _lostFocus;
+    private bool _swallowLetter;
     private HBRUSH _brush;
 
-    public InlineEdit(HWND parent)
+    public InlineEdit(HWND parent, bool centred, Func<int, bool> key, Action? lostFocus = null)
     {
-        _parent = parent;
+        (_parent, _key, _lostFocus) = (parent, key, lostFocus);
         _self = GCHandle.Alloc(this);
         fixed (char* name = "EDIT")
         {
-            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)(PInvoke.ES_CENTER | PInvoke.ES_AUTOHSCROLL),
+            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)(PInvoke.ES_AUTOHSCROLL | (centred ? PInvoke.ES_CENTER : PInvoke.ES_LEFT)),
                 0, 0, 0, 0, parent, HMENU.Null, HINSTANCE.Null, null);
         }
 
@@ -35,16 +39,51 @@ internal sealed unsafe class InlineEdit : IDisposable
 
     public HWND Handle { get; }
 
-    public void Show(Rectangle field, string text, TextPainter painter, Action<string> accept)
+    public bool IsVisible { get; private set; }
+
+    public string Text
     {
-        _accept = accept;
+        get
+        {
+            var length = PInvoke.GetWindowTextLength(Handle);
+            var text = new char[length + 1];
+            fixed (char* start = text)
+            {
+                return new string(text, 0, PInvoke.GetWindowText(Handle, start, length + 1));
+            }
+        }
+        set => PInvoke.SetWindowText(Handle, value);
+    }
+
+    public void Place(Rectangle field, TextPainter painter)
+    {
         PInvoke.SendMessage(Handle, PInvoke.WM_SETFONT, new WPARAM((nuint)painter.Font.Value), 0);
-        PInvoke.SetWindowText(Handle, text);
         var height = Math.Min(field.Height, painter.LineHeight);
-        PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y + ((field.Height - height) / 2), field.Width, height,
-            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW);
+        PInvoke.SetWindowPos(Handle, HWND.Null, field.X, field.Y + ((field.Height - height) / 2), field.Width, height, SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+    }
+
+    public void Show()
+    {
+        IsVisible = true;
+        PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOW);
         PInvoke.SetFocus(Handle);
         PInvoke.SendMessage(Handle, PInvoke.EM_SETSEL, 0, -1);
+    }
+
+    public void Hide()
+    {
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        IsVisible = false; // first: hiding takes the focus away, which can lead back here
+        var hadFocus = PInvoke.GetFocus() == Handle;
+        PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_HIDE);
+        if (hadFocus)
+        {
+            PInvoke.SetFocus(_parent);
+        }
     }
 
     // Answers WM_CTLCOLOREDIT.
@@ -65,40 +104,25 @@ internal sealed unsafe class InlineEdit : IDisposable
         _self.Free();
     }
 
-    private void Close()
-    {
-        _accept = null;
-        PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_HIDE);
-        PInvoke.SetFocus(_parent);
-    }
-
-    private void Accept()
-    {
-        var length = PInvoke.GetWindowTextLength(Handle);
-        var text = stackalloc char[length + 1];
-        PInvoke.GetWindowText(Handle, text, length + 1);
-        var accept = _accept;
-        Close();
-        accept?.Invoke(new string(text));
-    }
-
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static LRESULT SubclassProc(HWND window, uint msg, WPARAM wParam, LPARAM lParam, nuint id, nuint data)
     {
         var self = (InlineEdit)GCHandle.FromIntPtr((nint)data).Target!;
         switch (msg)
         {
-            case PInvoke.WM_KEYDOWN when wParam.Value == VkReturn:
-                self.Accept();
+            case PInvoke.WM_KEYDOWN:
+                self._swallowLetter = self._key((int)wParam.Value);
+                if (self._swallowLetter)
+                {
+                    return default;
+                }
+
+                break;
+            // The edit box beeps at letters it has no use for, such as the one Ctrl+F makes.
+            case PInvoke.WM_CHAR when wParam.Value is VkReturn or VkEscape || (self._swallowLetter && wParam.Value is <= LastControlLetter and not Backspace):
                 return default;
-            case PInvoke.WM_KEYDOWN when wParam.Value == VkEscape:
-                self.Close();
-                return default;
-            case PInvoke.WM_CHAR when wParam.Value is VkReturn or VkEscape:
-                return default; // a single-line edit box beeps at these
-            case PInvoke.WM_KILLFOCUS when self._accept != null:
-                self._accept = null;
-                PInvoke.ShowWindow(window, SHOW_WINDOW_CMD.SW_HIDE);
+            case PInvoke.WM_KILLFOCUS:
+                self._lostFocus?.Invoke();
                 break;
         }
 

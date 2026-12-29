@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using Pagelet.Document;
+using Pagelet.Search;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
 
@@ -90,6 +91,118 @@ public sealed class DocumentWorkerTests
             Assert.That(image.Key.Page, Is.EqualTo(1));
             Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
         }
+    }
+
+    [Test]
+    public void Want_InterruptedTileWantedAgain_StillDeliversIt()
+    {
+        using var worker = Open(TestPdf.Drawing());
+        CollectUntil<PagesMeasured>(worker);
+        worker.Want([Request(FirstPage)]);
+        Assert.That(SpinWait.SpinUntil(() => worker.IsRendering, Timeout), Is.True);
+
+        worker.Want([]);
+        worker.Want([Request(FirstPage)]);
+        using var image = CollectUntil<TileRendered>(worker).OfType<TileRendered>().Single().Image;
+
+        Assert.That(image.Key, Is.EqualTo(FirstPage));
+    }
+
+    [Test]
+    public void Want_Page_DeliversItsTextAndLinks()
+    {
+        using var worker = Open(TestPdf.Article());
+        worker.Want([new PageRequest(0)]);
+
+        var page = CollectUntil<PageRead>(worker).OfType<PageRead>().Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(page.Text.Letters, Does.StartWith("Chapter two"));
+            Assert.That(page.Links, Has.Length.EqualTo(4));
+        }
+    }
+
+    [Test]
+    public void Want_TextOfAPageThatDoesNotExist_IsEmpty()
+    {
+        using var worker = Open(TestPdf.WithPages(1));
+        worker.Want([new PageRequest(7)]);
+
+        Assert.That(CollectUntil<PageRead>(worker).OfType<PageRead>().Single().Text.Letters, Is.Empty);
+    }
+
+    [Test]
+    public void Search_FromTheMiddle_GoesAroundTheDocument()
+    {
+        using var worker = Open(TestPdf.WithPages(4, "needle"));
+        CollectUntil<PagesMeasured>(worker);
+        var query = new SearchQuery("needle", MatchCase: false, FromPage: 2);
+
+        worker.Search(query);
+        var events = CollectUntil<SearchEnded>(worker);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(events.OfType<PageSearched>().Select(e => e.Page), Is.EqualTo([2, 3, 0, 1]));
+            Assert.That(events.OfType<PageSearched>().Select(e => e.Query), Is.All.SameAs(query));
+        }
+    }
+
+    [Test]
+    public void Search_NewText_StopsTheOldSearch()
+    {
+        using var worker = Open(TestPdf.ForBenchmark(1000));
+        CollectUntil<PagesMeasured>(worker);
+        var old = new SearchQuery("fox", MatchCase: false, FromPage: 0);
+
+        worker.Search(old);
+        worker.Search(new SearchQuery("dog", MatchCase: false, FromPage: 0));
+        var events = CollectUntil<SearchEnded>(worker);
+
+        Assert.That(events.OfType<SearchEnded>().Select(e => e.Query), Has.None.SameAs(old));
+    }
+
+    [Test]
+    public void Search_PageThatTakesSeconds_DoesNotDelayATile()
+    {
+        using var worker = Open(TestPdf.SlowPage());
+        CollectUntil<PagesMeasured>(worker);
+        worker.Search(new SearchQuery("quick", MatchCase: false, FromPage: 0));
+
+        var clock = Stopwatch.StartNew();
+        worker.Want([Request(FirstPage with { Page = 1 })]);
+        CollectUntil<TileRendered>(worker).OfType<TileRendered>().Single().Image.Dispose();
+
+        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+    }
+
+    [Test]
+    public void Search_Interrupted_StillFindsEverything()
+    {
+        using var worker = Open(TestPdf.ForBenchmark(300));
+        CollectUntil<PagesMeasured>(worker);
+        worker.Search(new SearchQuery("line 44:", MatchCase: false, FromPage: 0));
+
+        var events = new List<DocumentEvent>();
+        for (var i = 0; i < 50; i++)
+        {
+            worker.Want([Request(FirstPage with { Page = i })]);
+            SpinWait.SpinUntil(() => false, 1);
+            events.AddRange(worker.Collect());
+        }
+
+        if (!events.OfType<SearchEnded>().Any())
+        {
+            events.AddRange(CollectUntil<SearchEnded>(worker));
+        }
+
+        foreach (var tile in events.OfType<TileRendered>())
+        {
+            tile.Image.Dispose();
+        }
+
+        Assert.That(events.OfType<PageSearched>().Select(e => e.Page), Is.EqualTo(Enumerable.Range(0, 300)));
     }
 
     [Test]

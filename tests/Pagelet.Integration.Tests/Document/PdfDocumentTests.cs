@@ -26,10 +26,51 @@ public sealed class PdfDocumentTests
         {
             Assert.That(document.PageCount, Is.EqualTo(3));
             Assert.That(Sizes(document), Is.All.EqualTo(new SizeF(612, 792)));
-            Assert.That(document.PageText(1), Does.Contain("Page 2").And.Contain("hello"));
+            Assert.That(document.ReadPageText(1)!.Letters, Does.Contain("Page 2").And.Contain("hello"));
             Assert.That(document.Contents(), Is.EqualTo("Chapter 1\n"));
             Assert.That(document.CanAnnotate, Is.True);
         }
+    }
+
+    [Test]
+    public void ReadPageLinks_EachKind_KeepsTargetsAndAddresses()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Article()));
+
+        var links = document.ReadPageLinks(0);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(links[0].Page, Is.EqualTo(2));
+            Assert.That(links[0].Target.Y, Is.EqualTo(292).Within(0.1));
+            Assert.That(links[0].Area, Is.EqualTo(new RectangleF(72, 52, 100, 20)));
+            Assert.That(links[1].Address, Is.EqualTo("https://example.com/a"));
+            Assert.That(links.Select(l => l.IsSafe), Is.EqualTo([true, true, false, false]));
+            Assert.That(document.ReadPageLinks(1), Is.Empty);
+        }
+    }
+
+    [Test]
+    public void ReadPageText_Letters_LieWhereThePageShowsThem()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+
+        var text = document.ReadPageText(0)!;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(text.Contains(new PointF(80, 85)), Is.True);
+            Assert.That(text.Contains(new PointF(80, 60)), Is.False);
+            Assert.That(text.Copy(text.WordAt(new PointF(80, 85))), Is.EqualTo("Page"));
+        }
+    }
+
+    [Test]
+    public void ReadPageText_PageOfLinesOnly_HasNoText()
+    {
+        using var document = PdfDocument.Open(_folder.Write("a.pdf", TestPdf.Drawing()));
+
+        Assert.That(document.ReadPageText(0)!.Letters, Is.Empty);
     }
 
     [Test]

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using Pagelet.Native;
+using Pagelet.Search;
+using Pagelet.Selection;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
@@ -26,6 +28,11 @@ public sealed partial class MainWindowTests
     private const nint VkEscape = 0x1B;
     private const int VkControl = 0x11;
     private const int MkControl = 0x8;
+    private const int MkShift = 0x4;
+    private const int VkShift = 0x10;
+    private const int VkMenu = 0x12;
+    private const uint WmSysKeyDown = 0x0104;
+    private const uint WmSetCursor = 0x0020;
     private const uint FirstChild = 5;
     private const uint ClientOnlyFullContent = 3;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
@@ -33,6 +40,8 @@ public sealed partial class MainWindowTests
     private TempFolder _folder = null!;
     private MainWindow _window = null!;
     private AppSettings? _saved;
+    private readonly List<string> _opened = [];
+    private string? _copied;
 
     private Viewport Viewport => _window.View!.Viewport;
 
@@ -43,7 +52,9 @@ public sealed partial class MainWindowTests
     {
         _folder = new TempFolder();
         _saved = null;
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, s => _saved = s);
+        _copied = null;
+        _opened.Clear();
+        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
@@ -207,7 +218,7 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(1));
 
-        WithCtrl(() => Key('1'));
+        WithKey(VkControl, () => Key('1'));
 
         Assert.That(Viewport.CurrentFactor, Is.EqualTo(1));
     }
@@ -315,6 +326,331 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
+    public void Drag_FromText_SelectsItAndCtrlCCopies()
+    {
+        OpenArticle();
+
+        Drag(OnPage(0, 73, 188), OnPage(0, 200, 216));
+        WithKey(VkControl, () => Key('C'));
+        PumpUntil(() => _copied != null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Viewport.Y, Is.Zero);
+            Assert.That(_copied, Does.StartWith("The quick brown fox").And.Contain("an example of a paragraph"));
+            Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(3));
+        }
+    }
+
+    [Test]
+    public void Drag_FromText_WorksInEveryRotation([Values(90, 180, 270)] int rotation)
+    {
+        OpenArticle();
+        Viewport.Rotate(rotation);
+        Click(ViewCommand.FitPage);
+        Key(0x22);
+        PumpUntil(() => _window.View!.Text.IsRead(1) && _window.View.IsSettled);
+
+        Drag(OnPage(1, 73, 202), OnPage(1, 200, 216));
+        WithKey(VkControl, () => Key('C'));
+        PumpUntil(() => _copied != null);
+
+        Assert.That(_copied, Does.StartWith("ple of").Or.StartWith("le of"));
+    }
+
+    [Test]
+    public void DoubleClick_Word_SelectsItAndTheToolbarCopies()
+    {
+        OpenArticle();
+        var word = OnPage(0, 110, 188);
+
+        Drag(word, word);
+        Drag(word, word);
+        var bar = _window.SelectionBarBounds!.Value;
+        var button = new Point(bar.X + 5, bar.Y + 5);
+        Drag(button, button);
+        PumpUntil(() => _copied != null);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_copied, Is.EqualTo("quick"));
+            Assert.That(_window.SelectionBarBounds, Is.Null);
+        }
+    }
+
+    [Test]
+    public void TripleClick_ThenShiftClick_ExtendsByLines()
+    {
+        OpenArticle();
+        var line = OnPage(0, 110, 188);
+
+        Drag(line, line);
+        Drag(line, line);
+        Drag(line, line);
+        var next = OnPage(0, 110, 202);
+        SendMessageW(_window.Handle, WmLeftDown, 1 | MkShift, At(next));
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(next));
+        WithKey(VkControl, () => Key('C'));
+        PumpUntil(() => _copied != null);
+
+        Assert.That(_copied, Is.EqualTo("The quick brown fox jumps over the lazy dog and reads an example of a paragraph that is wrapped over a few lines to be joined"));
+    }
+
+    [Test]
+    public void SelectAll_LongDocument_CopiesPagesNeverShown()
+    {
+        Open(TestPdf.WithPages(30, "text"));
+
+        WithKey(VkControl, () =>
+        {
+            Key('A');
+            Key('C');
+        });
+        PumpUntil(() => _copied != null);
+
+        Assert.That(_copied!.Split("\r\n"), Has.Length.EqualTo(60).And.Contain("Page 30"));
+    }
+
+    [Test]
+    public void SelectionBar_ScrollEscapeOrClickElsewhere_TakesItAway()
+    {
+        OpenArticle();
+
+        SelectWord();
+        SendMessageW(_window.Handle, WmMouseWheel, -120 << 16, 0);
+        PumpUntil(() => _window.SelectionBarBounds == null);
+        var afterScroll = _window.View!.Text.Selection;
+        Viewport.ScrollTo(0, 0);
+
+        SelectWord();
+        Key((int)VkEscape);
+        var afterEscape = (_window.SelectionBarBounds, _window.View.Text.Selection);
+
+        SelectWord();
+        Drag(OnPage(0, 400, 300), OnPage(0, 400, 300));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(afterScroll, Is.Not.Null);
+            Assert.That(afterEscape, Is.EqualTo(((Rectangle?)null, (TextSelection?)null)));
+            Assert.That(_window.SelectionBarBounds, Is.Null);
+            Assert.That(_window.View.Text.Selection, Is.Null);
+        }
+    }
+
+    [Test]
+    public void Drag_HeldAtTheBottomEdge_KeepsScrollingAndSelecting()
+    {
+        OpenArticle();
+        var bottom = new Point(300, TopBar.Height(DpiScale) + Viewport.Size.Height - 1);
+
+        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 73, 188)));
+        SendMessageW(_window.Handle, WmMouseMove, 1, At(bottom));
+        PumpUntil(() => _window.View!.Text.Selection!.End.Page > 0);
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(bottom));
+
+        Assert.That(Viewport.Y, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void Drag_HeldAtTheRightEdgeWhenZoomedIn_ScrollsSideways()
+    {
+        OpenArticle();
+        Viewport.SetZoom(Zoom.Custom(3));
+        Viewport.ScrollTo(0, 0);
+        Viewport.Reveal(0, new RectangleF(73, 185, 5, 5));
+        var start = Viewport.X;
+        var right = new Point(Viewport.Size.Width - 1, OnPage(0, 73, 188).Y);
+
+        SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 80, 188)));
+        SendMessageW(_window.Handle, WmMouseMove, 1, At(right));
+        PumpUntil(() => Viewport.X > start + 50);
+        SendMessageW(_window.Handle, WmLeftUp, 0, At(right));
+
+        Assert.That(_window.View!.Text.Selection!.IsEmpty, Is.False);
+    }
+
+    [Test]
+    public void Pointer_OverEachKindOfPlace_ShowsWhatADragWouldDo()
+    {
+        OpenArticle();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ShapeAt(OnPage(0, 110, 188)), Is.EqualTo(PointerShape.Text));
+            Assert.That(ShapeAt(OnPage(0, 400, 300)), Is.EqualTo(PointerShape.OpenHand));
+            Assert.That(ShapeAt(OnPage(0, 90, 62)), Is.EqualTo(PointerShape.Link));
+            Assert.That(ShapeAt(OnPage(0, 160, 122)), Is.EqualTo(PointerShape.OpenHand));
+            Assert.That(ShapeAt(new Point(5, 5)), Is.EqualTo(PointerShape.Arrow));
+            Assert.That(SendMessageW(_window.Handle, WmSetCursor, _window.Handle, 1), Is.EqualTo((nint)1));
+        }
+    }
+
+    [Test]
+    public void WebLink_HoverAndClick_ShowsTheAddressAndOpensIt()
+    {
+        OpenArticle();
+        var link = OnPage(0, 90, 92);
+
+        ShapeAt(link);
+        var address = _window.Address;
+        Drag(link, link);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(address, Is.EqualTo("https://example.com/a"));
+            Assert.That(_opened, Is.EqualTo(["https://example.com/a"]));
+        }
+    }
+
+    [TestCase(122)]
+    [TestCase(152)]
+    public void LinkToAProgramOrFile_Clicked_DoesNothing(int y)
+    {
+        OpenArticle();
+
+        Drag(OnPage(0, 160, y), OnPage(0, 160, y));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_opened, Is.Empty);
+            Assert.That(Viewport.Y, Is.Zero);
+        }
+    }
+
+    [Test]
+    public void DocumentLink_Clicked_JumpsAndAltArrowsGoBackAndForward()
+    {
+        OpenArticle();
+        var link = OnPage(0, 90, 62);
+
+        Drag(link, link);
+        var target = Viewport.Y;
+        WithKey(VkMenu, () => SendMessageW(_window.Handle, WmSysKeyDown, 0x25, 0));
+        var back = Viewport.Y;
+        WithKey(VkMenu, () => SendMessageW(_window.Handle, WmSysKeyDown, 0x27, 0));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(target, Is.GreaterThan(Viewport.Layout[2].Top));
+            Assert.That(back, Is.Zero);
+            Assert.That(Viewport.Y, Is.EqualTo(target));
+        }
+    }
+
+    [Test]
+    public void Search_Typing_FindsStepsAndCloses()
+    {
+        Open(TestPdf.WithPages(30, "needle"));
+        Viewport.GoTo(10);
+
+        WithKey(VkControl, () => Key('F'));
+        Type("NEEDLE");
+        PumpUntil(() => Results is { IsComplete: true, Count: 30 });
+        var first = Results!.Summary;
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        var next = Results!.Summary;
+        Key(0x72);
+        WithKey(VkShift, () => Key(0x72));
+        WithKey(VkShift, () => SendMessageW(Editor, WmKeyDown, VkReturn, 0));
+        var previous = Results!.Summary;
+        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(first, Is.EqualTo("11 / 30"));
+            Assert.That(next, Is.EqualTo("12 / 30"));
+            Assert.That(previous, Is.EqualTo("11 / 30"));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(10));
+            Assert.That(Results, Is.Null);
+            Assert.That(IsWindowVisible(Editor), Is.False);
+        }
+    }
+
+    [Test]
+    public void Search_MatchFarAway_ScrollsToItAndMarksIt()
+    {
+        OpenArticle();
+
+        WithKey(VkControl, () => Key('F'));
+        Type("two");
+        PumpUntil(() => Results?.IsComplete == true);
+        Click(ViewCommand.FindNext);
+        PumpUntil(() => Results?.IsComplete == true && _window.View!.IsSettled && _window.View.Text.IsRead(2));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Results!.Summary, Is.EqualTo("2 / 2"));
+            Assert.That(Viewport.VisiblePages.Last, Is.EqualTo(2));
+            Assert.That(PagePixels().Count(p => p is not 0xFFFFFF && (p >> 16) == 0xFF && (p & 0xFF) < 0x90), Is.GreaterThan(100));
+        }
+    }
+
+    [Test]
+    public void Search_MatchCase_CountsOnlyExactLetters()
+    {
+        OpenArticle();
+        Click(ViewCommand.Find);
+        Type("Again");
+        PumpUntil(() => Results?.IsComplete == true);
+        var ignoring = Results!.Count;
+
+        Click(ViewCommand.MatchCase);
+        PumpUntil(() => Results?.IsComplete == true);
+        var matching = Results!.Summary;
+        Click(ViewCommand.CloseFind);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(ignoring, Is.EqualTo(2));
+            Assert.That(matching, Is.EqualTo("None"));
+            Assert.That(Results, Is.Null);
+        }
+    }
+
+    [Test]
+    public void Search_TextDeleted_ClearsTheMatches()
+    {
+        OpenArticle();
+        Click(ViewCommand.Find);
+        Type("a");
+        PumpUntil(() => Results?.IsComplete == true);
+
+        SendMessageW(Editor, WmChar, 0x08, 0);
+
+        Assert.That(Results, Is.Null);
+    }
+
+    private SearchResults? Results => _window.View!.Text.Results;
+
+    private void OpenArticle()
+    {
+        Open(TestPdf.Article());
+        PumpUntil(() => _window.View!.Text.IsRead(0));
+    }
+
+    private void SelectWord()
+    {
+        var word = OnPage(0, 110, 188);
+        Drag(OnPage(0, 400, 300), OnPage(0, 400, 300));
+        Drag(word, word);
+        Drag(word, word);
+        Assert.That(_window.SelectionBarBounds, Is.Not.Null);
+    }
+
+    private PointerShape ShapeAt(Point at)
+    {
+        SendMessageW(_window.Handle, WmMouseMove, 0, At(at));
+        return _window.Shape;
+    }
+
+    private Point OnPage(int page, float x, float y)
+    {
+        var at = Viewport.ToScreen(page, new RectangleF(x, y, 0, 0)).Location;
+        return new Point(at.X, at.Y + TopBar.Height(DpiScale));
+    }
+
+    [Test]
     public void DpiChanged_ToADoubledScreen_ScalesThePages()
     {
         Open(TestPdf.WithPages(1));
@@ -365,7 +701,7 @@ public sealed partial class MainWindowTests
 
     private void Click(ViewCommand command)
     {
-        var bounds = TopBar.Items(DpiScale).First(i => i.Command == command).Bounds;
+        var bounds = _window.BarItems.First(i => i.Command == command).Bounds;
         var center = new Point(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
         Drag(center, center);
     }
@@ -393,10 +729,10 @@ public sealed partial class MainWindowTests
         }
     }
 
-    private static void WithCtrl(Action action)
+    private static void WithKey(int key, Action action)
     {
         var keys = new byte[256];
-        keys[VkControl] = 0x80;
+        keys[key] = 0x80;
         SetKeyboardState(keys);
         action();
         SetKeyboardState(new byte[256]);

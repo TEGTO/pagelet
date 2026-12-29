@@ -27,6 +27,9 @@ internal enum DocumentTraits
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct MuPdfView(int Page, float Scale, int Rotation, int Dark, int X, int Y, int Width, int Height);
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct MuPdfLetter(int Code, float Left, float Top, float Right, float Bottom);
+
 internal sealed class MuPdfHandle : SafeHandle
 {
     public MuPdfHandle()
@@ -72,8 +75,11 @@ internal static unsafe partial class MuPdf
     [LibraryImport(Library, EntryPoint = "pgl_cancel_render")]
     public static partial void CancelRender(MuPdfHandle document, int cancel);
 
-    [LibraryImport(Library, EntryPoint = "pgl_page_text")]
-    public static partial MuPdfStatus PageText(MuPdfHandle document, int page, byte* buffer, nuint capacity, out nuint needed);
+    [LibraryImport(Library, EntryPoint = "pgl_page_letters")]
+    public static partial MuPdfStatus PageLetters(MuPdfHandle document, int page, MuPdfLetter* letters, int capacity, out int count);
+
+    [LibraryImport(Library, EntryPoint = "pgl_page_links")]
+    public static partial MuPdfStatus PageLinks(MuPdfHandle document, int page, byte* buffer, nuint capacity, out nuint needed);
 
     [LibraryImport(Library, EntryPoint = "pgl_add_note", StringMarshalling = StringMarshalling.Utf8)]
     public static partial MuPdfStatus AddNote(MuPdfHandle document, int page, float x, float y, string text);

@@ -1,20 +1,38 @@
 using System.Drawing;
+using System.Text;
+using Pagelet.Search;
+using Pagelet.Selection;
 using Pagelet.Viewer;
 
 namespace Pagelet.Document;
 
-// The one thread that touches a document. The window tells it which tiles it wants and collects what is finished.
+// The one thread that touches a document. The window tells it what it wants and collects what is finished.
 internal sealed class DocumentWorker : IDisposable
 {
     private const int MeasuredAtOnce = 256;
     // MuPDF recurses into nested objects.
     private const int StackBytes = 4 << 20;
+    // Page texts kept while the search box is open, so each further letter typed doesn't read the document again.
+    private const int MaxSearchLetters = 16 << 20;
+
+    // Long jobs, most urgent first. They run in small steps, in the gaps between requests.
+    private enum Job
+    {
+        Copy,
+        Measure,
+        Search,
+    }
 
     private readonly string _path;
     private readonly object _gate = new();
     private readonly Queue<DocumentEvent> _finished = [];
-    private List<TileRequest> _wanted = [];
-    private TileRequest? _rendering;
+    private readonly IEnumerator<bool>?[] _jobs = new IEnumerator<bool>?[Enum.GetValues<Job>().Length];
+    private readonly Dictionary<int, string> _searchTexts = [];
+    private int _searchLetters;
+    private List<WorkRequest> _wanted = [];
+    private WorkRequest? _current;
+    private IEnumerator<bool>? _currentJob;
+    private bool _interrupted;
     private PdfDocument? _document;
     private Action? _notify;
     private bool _stopping;
@@ -31,7 +49,7 @@ internal sealed class DocumentWorker : IDisposable
         {
             lock (_gate)
             {
-                return _rendering != null;
+                return _current is TileRequest;
             }
         }
     }
@@ -52,14 +70,25 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    // Replaces earlier wishes, most important first. A render nobody wants any more is interrupted.
-    public void Want(IEnumerable<TileRequest> tiles)
+    // Replaces earlier wishes, most important first. Work nobody wants any more is interrupted.
+    public void Want(IEnumerable<WorkRequest> requests)
     {
         lock (_gate)
         {
-            var ready = _finished.OfType<TileRendered>().Select(e => e.Image.Key).ToHashSet();
-            _wanted = [.. tiles.Where(t => !ready.Contains(t.Key))];
-            if (_rendering is { } current && _wanted.RemoveAll(t => t.Key == current.Key) == 0)
+            var tiles = _finished.OfType<TileRendered>().Select(e => e.Image.Key).ToHashSet();
+            var pages = _finished.OfType<PageRead>().Select(e => e.Page).ToHashSet();
+            _wanted = [.. requests.Where(r => r is TileRequest tile ? !tiles.Contains(tile.Key) : r is PageRequest page && !pages.Contains(page.Page))];
+            // Interrupted work that is wanted again after all stays on the list, to be done anew.
+            if (!_interrupted && _current != null)
+            {
+                _interrupted = !_wanted.Remove(_current);
+            }
+            else if (_currentJob != null && _wanted.Count > 0)
+            {
+                _interrupted = true;
+            }
+
+            if (_interrupted)
             {
                 _document?.CancelRender();
             }
@@ -67,6 +96,14 @@ internal sealed class DocumentWorker : IDisposable
             Monitor.Pulse(_gate);
         }
     }
+
+    // Replaces the search in progress.
+    public void Search(SearchQuery query) => Start(Job.Search, Find(query));
+
+    public void EndSearch() => Start(Job.Search, ForgetSearch());
+
+    // Answers with TextCopied.
+    public void Copy(TextSelection selection) => Start(Job.Copy, CopyText(selection));
 
     public IReadOnlyList<DocumentEvent> Collect()
     {
@@ -102,6 +139,20 @@ internal sealed class DocumentWorker : IDisposable
         _finished.Clear();
     }
 
+    private void Start(Job job, IEnumerator<bool> steps)
+    {
+        lock (_gate)
+        {
+            if (_currentJob != null && _currentJob == _jobs[(int)job])
+            {
+                _document?.CancelRender();
+            }
+
+            _jobs[(int)job] = steps;
+            Monitor.Pulse(_gate);
+        }
+    }
+
     private void Run()
     {
         try
@@ -113,10 +164,14 @@ internal sealed class DocumentWorker : IDisposable
             lock (_gate)
             {
                 _document = document;
+                _jobs[(int)Job.Measure] = Measure(document, sizes);
             }
 
             Finish(new PagesMeasured([.. sizes]));
-            Serve(document, sizes);
+            while (Next() is { } work)
+            {
+                work(document);
+            }
         }
         catch (PdfException ex)
         {
@@ -132,59 +187,167 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    // Tiles come first; reading the remaining sizes and labels fills the gaps between them.
-    private void Serve(PdfDocument document, SizeF[] sizes)
-    {
-        var measured = 1;
-        var labelled = !document.HasPageLabels;
-        while (true)
-        {
-            var busy = measured < sizes.Length || !labelled;
-            if (!Next(wait: !busy, out var request))
-            {
-                return;
-            }
-
-            if (request is { } tile)
-            {
-                Render(document, tile);
-            }
-            else if (measured < sizes.Length)
-            {
-                var count = Math.Min(MeasuredAtOnce, sizes.Length - measured);
-                document.ReadPageSizes(measured, sizes.AsSpan(measured, count));
-                measured += count;
-                if (measured == sizes.Length)
-                {
-                    Finish(new PagesMeasured(sizes));
-                }
-            }
-            else if (!labelled)
-            {
-                labelled = true;
-                Finish(new LabelsRead([.. Enumerable.Range(0, document.PageCount).Select(document.PageLabel)]));
-            }
-        }
-    }
-
-    private bool Next(bool wait, out TileRequest? request)
+    private Action<PdfDocument>? Next()
     {
         lock (_gate)
         {
-            while (wait && !_stopping && _wanted.Count == 0)
+            (_current, _currentJob, _interrupted) = (null, null, false);
+            while (!_stopping && _wanted.Count == 0 && Array.TrueForAll(_jobs, j => j == null))
             {
                 Monitor.Wait(_gate);
             }
 
-            request = null;
-            if (!_stopping && _wanted.Count > 0)
+            if (_stopping)
             {
-                _document!.AllowRender(); // under the lock, so a cancel can only come after it
-                request = _rendering = _wanted[0];
-                _wanted.RemoveAt(0);
+                return null;
             }
 
-            return !_stopping;
+            _document!.AllowRender(); // under the lock, so a cancel can only come after it
+            if (_wanted.Count == 0)
+            {
+                _currentJob = Array.Find(_jobs, j => j != null)!;
+                return _ => Step(_currentJob);
+            }
+
+            _current = _wanted[0];
+            _wanted.RemoveAt(0);
+            return _current switch
+            {
+                TileRequest tile => document => Render(document, tile),
+                PageRequest page => document => ReadPage(document, page.Page),
+                _ => throw new InvalidOperationException(),
+            };
+        }
+    }
+
+    private void Step(IEnumerator<bool> steps)
+    {
+        if (steps.MoveNext())
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            // It may have been replaced while it took its last step.
+            if (Array.IndexOf(_jobs, steps) is >= 0 and var done)
+            {
+                _jobs[done] = null;
+            }
+        }
+    }
+
+    private IEnumerator<bool> Measure(PdfDocument document, SizeF[] sizes)
+    {
+        for (var measured = 1; measured < sizes.Length; measured += MeasuredAtOnce)
+        {
+            document.ReadPageSizes(measured, sizes.AsSpan(measured, Math.Min(MeasuredAtOnce, sizes.Length - measured)));
+            yield return true;
+        }
+
+        if (sizes.Length > 1)
+        {
+            Finish(new PagesMeasured(sizes));
+        }
+
+        if (document.HasPageLabels)
+        {
+            Finish(new LabelsRead([.. Enumerable.Range(0, document.PageCount).Select(document.PageLabel)]));
+        }
+    }
+
+    private IEnumerator<bool> Find(SearchQuery query)
+    {
+        var count = _document!.PageCount;
+        for (var i = 0; i < count; i++)
+        {
+            var page = (query.FromPage + i) % count;
+            string? letters;
+            while ((letters = SearchText(page)) == null)
+            {
+                yield return true;
+            }
+
+            var matches = TextMatcher.Find(letters, query.Text, query.MatchCase);
+            if (matches.Count > 0)
+            {
+                Finish(new PageSearched(query, page, [.. matches]));
+            }
+
+            yield return true;
+        }
+
+        Finish(new SearchEnded(query));
+    }
+
+    private string? SearchText(int page)
+    {
+        if (!_searchTexts.TryGetValue(page, out var letters))
+        {
+            letters = ReadText(_document!, page)?.Letters;
+            if (letters != null && _searchLetters + letters.Length <= MaxSearchLetters)
+            {
+                _searchTexts.Add(page, letters);
+                _searchLetters += letters.Length;
+            }
+        }
+
+        return letters;
+    }
+
+    private IEnumerator<bool> ForgetSearch()
+    {
+        _searchTexts.Clear();
+        _searchLetters = 0;
+        yield break;
+    }
+
+    private IEnumerator<bool> CopyText(TextSelection selection)
+    {
+        var copied = new StringBuilder();
+        for (var page = selection.Start.Page; page <= selection.End.Page; page++)
+        {
+            PageText? text;
+            while ((text = ReadText(_document!, page)) == null)
+            {
+                yield return true;
+            }
+
+            var part = text.Copy(selection.On(page));
+            copied.Append(copied.Length > 0 && part.Length > 0 ? "\r\n" : string.Empty).Append(part);
+            yield return true;
+        }
+
+        Finish(new TextCopied(copied.ToString()));
+    }
+
+    // Null when interrupted. A page that can't be read counts as empty.
+    private static PageText? ReadText(PdfDocument document, int page)
+    {
+        try
+        {
+            return document.ReadPageText(page);
+        }
+        catch (PdfException)
+        {
+            return PageText.Empty;
+        }
+    }
+
+    private void ReadPage(PdfDocument document, int page)
+    {
+        if (ReadText(document, page) is not { } text)
+        {
+            return;
+        }
+
+        try
+        {
+            Finish(new PageRead(page, text, document.ReadPageLinks(page)));
+        }
+        catch (PdfException)
+        {
+            Finish(new PageRead(page, text, []));
         }
     }
 
@@ -210,18 +373,21 @@ internal sealed class DocumentWorker : IDisposable
             image.Dispose();
         }
 
-        Finish(result);
+        if (result != null)
+        {
+            Finish(result);
+        }
     }
 
-    private void Finish(DocumentEvent? result)
+    private void Finish(DocumentEvent result)
     {
         Action? notify;
         lock (_gate)
         {
-            _rendering = null;
-            if (result == null)
+            if (_current != null)
             {
-                return;
+                _wanted.Remove(_current); // finished in spite of an interruption
+                _current = null;
             }
 
             _finished.Enqueue(result);

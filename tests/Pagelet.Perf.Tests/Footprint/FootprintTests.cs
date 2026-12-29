@@ -18,6 +18,9 @@ public sealed partial class FootprintTests
 
     private const uint WmKeyDown = 0x0100;
     private const uint WmMouseWheel = 0x020A;
+    private const uint WmMouseMove = 0x0200;
+    private const uint WmLeftDown = 0x0201;
+    private const uint WmLeftUp = 0x0202;
     private const nint VkPageDown = 0x22;
     private const nint VkHome = 0x24;
     private const nint MkControl = 0x8;
@@ -79,6 +82,26 @@ public sealed partial class FootprintTests
     public async Task Zoom_EveryFrame_StaysWithinBudget() => await AssertFramesAsync("zoom", Wheel(1, 8, MkControl), Wheel(-1, 16, MkControl), Wheel(1, 8, MkControl));
 
     [Test, Order(3)]
+    public async Task Scroll_WithTheWholeScreenSelected_StaysWithinBudget()
+    {
+        var scale = GetDpiForWindow(_app.MainWindowHandle) / 96f;
+        SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
+        await Task.Delay(SettleTime);
+        SendMessageW(_app.MainWindowHandle, WmLeftDown, 1, At(150, 214));
+        SendMessageW(_app.MainWindowHandle, WmMouseMove, 1, At(150, 5000));
+        try
+        {
+            await AssertFramesAsync("scroll with a selection", Wheel(-1, 100), Wheel(1, 100));
+        }
+        finally
+        {
+            SendMessageW(_app.MainWindowHandle, WmLeftUp, 0, At(150, 400));
+        }
+
+        nint At(int x, int y) => ((int)(y * scale) << 16) | (int)(x * scale);
+    }
+
+    [Test, Order(4)]
     public async Task ScrollThroughTheDocument_PrivateMemory_StaysWithinTheCaches()
     {
         SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
@@ -134,6 +157,9 @@ public sealed partial class FootprintTests
 
         return folder;
     }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint window);
 
     [LibraryImport("user32.dll")]
     private static partial nint SendMessageW(nint window, uint message, nint wParam, nint lParam);

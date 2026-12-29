@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M2: 181 ms with 100 pages, 200 ms with 3,000) |
-| G2 | Private memory, 100-page text PDF open | < 40 MB (M2: 18 MB) |
-| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M2: 59 MB in total) |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M3: 161 ms with 100 pages, 208 ms with 3,000) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M3: 19 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M3: 69 MB in total) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
-| G5 | Scroll and zoom | 95% of frames < 16 ms (M2: 7 ms scrolling, 4–10 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M2: 6 MB) |
+| G5 | Scroll and zoom | 95% of frames < 16 ms (M3: 7 ms scrolling, 12 ms with a full screen of text selected, 10 ms zooming); never waits for a page to render |
+| G6 | Installed size | < 10 MB (M3: 6.4 MB) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -74,14 +74,14 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
 - FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
 - FR-P5: Ctrl+C copies plain text, joining lines wrapped within a paragraph.
-- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note. It goes away on Esc, a click elsewhere, or scrolling.
+- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note (the last four come with M5). It goes away on Esc, a click elsewhere, or scrolling.
 
 ### 4.4 Search
 
 - FR-S1: Ctrl+F opens a search box in the top bar. Results appear while typing, starting from the current page.
 - FR-S2: All matches are marked, the current one more strongly. Enter / Shift+Enter or F3 / Shift+F3 step through them, with a count (`3 / 41`).
 - FR-S3: Ignores case by default, with a match-case button.
-- FR-S4: Searching a large document never blocks reading and stops when the text changes.
+- FR-S4: Searching a large document never blocks reading and stops when the text changes. (M3: reading a page takes 0.7 ms, so 3,000 pages about 2 s, estimated from one page; each further letter typed searches texts already read.)
 
 ### 4.5 Sidebar
 
@@ -244,8 +244,8 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | M0 ✅ | Repo, this PRD | PRD reviewed |
 | M1 ✅ | Skeleton, strict checks, risk checks, baseline | MuPDF works from the AOT exe; a bookmark, note, text box and arrow saved into normal and encrypted PDFs show in Okular, SumatraPDF and Edge; budgets corrected |
 | M2 ✅ | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
-| M3 | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
-| M4 | Tabs, single instance, contents, thumbnails, last position, full screen | §4.1, FR-B1, FR-B3 |
+| M3 ✅ | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
+| M4 | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
 | M5 | Annotations, notes panel, undo/redo | §4.7, FR-B4 |
 | M6 | Bookmarks, saving, fallbacks | §4.6, §4.8, FR-B2, G7 |
 | M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |

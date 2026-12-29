@@ -2,22 +2,37 @@ using System.Drawing;
 using System.Globalization;
 using Pagelet.Document;
 using Pagelet.Native;
+using Pagelet.Navigation;
+using Pagelet.Selection;
 using Windows.Win32.Graphics.Gdi;
 
 namespace Pagelet.Viewer;
 
 // One open document: its worker, scroll position and rendered tiles.
-internal sealed class DocumentView(DocumentWorker worker, string path) : IDisposable
+internal sealed class DocumentView : IDisposable
 {
     private const long CacheLimit = 48 << 20;
 
+    private readonly DocumentWorker _worker;
     private readonly TileCache _cache = new(CacheLimit);
     private readonly HashSet<int> _broken = [];
+    private readonly History _history = new();
     private string[] _labels = [];
 
-    public string Path { get; } = path;
+    public DocumentView(DocumentWorker worker, string path)
+    {
+        (_worker, Path) = (worker, path);
+        Text = new TextLayer(worker, Viewport);
+    }
+
+    public string Path { get; }
 
     public Viewport Viewport { get; } = new();
+
+    public TextLayer Text { get; }
+
+    // Receives text that was copied and is ready for the clipboard.
+    public Action<string>? Copied { get; init; }
 
     public string? Error { get; private set; }
 
@@ -51,9 +66,28 @@ internal sealed class DocumentView(DocumentWorker worker, string path) : IDispos
         return index < 0 ? null : index;
     }
 
+    // Alt+Left returns from a jump, unlike from scrolling.
+    public void Jump(Action<Viewport> move)
+    {
+        _history.Leave(Viewport.Place);
+        move(Viewport);
+    }
+
+    public void Follow(PageLink link)
+    {
+        if (link.Page < Viewport.Layout.PageCount)
+        {
+            Jump(v => v.GoTo(link.Page, link.Target));
+        }
+    }
+
+    public void Back() => Return(_history.Back(Viewport.Place));
+
+    public void Forward() => Return(_history.Forward(Viewport.Place));
+
     public void Collect()
     {
-        foreach (var finished in worker.Collect())
+        foreach (var finished in _worker.Collect())
         {
             switch (finished)
             {
@@ -65,6 +99,18 @@ internal sealed class DocumentView(DocumentWorker worker, string path) : IDispos
                     break;
                 case TileRendered rendered:
                     _cache.Add(rendered.Image);
+                    break;
+                case PageRead read:
+                    Text.Add(read);
+                    break;
+                case PageSearched found:
+                    Text.AddMatches(found);
+                    break;
+                case SearchEnded ended:
+                    Text.Complete(ended.Query);
+                    break;
+                case TextCopied copied:
+                    Copied?.Invoke(copied.Text);
                     break;
                 case TileFailed failed:
                     _broken.Add(failed.Key.Page);
@@ -87,15 +133,17 @@ internal sealed class DocumentView(DocumentWorker worker, string path) : IDispos
             DrawPage(frame, area, page, darkPages, palette, text, missing);
         }
 
+        Text.Draw(frame, area, darkPages);
+        Text.DropFar(first, last);
         IsSettled = !Viewport.IsEmpty && missing.Count == 0;
-        AddNearby(area.Size, darkPages, missing);
+        var nearby = Nearby(area.Size, darkPages, missing);
         _cache.Trim();
-        worker.Want(missing);
+        _worker.Want([.. missing, .. Text.Missing(first, last), .. nearby]);
     }
 
     public void Dispose()
     {
-        worker.Dispose();
+        _worker.Dispose();
         _cache.Dispose();
     }
 
@@ -140,11 +188,12 @@ internal sealed class DocumentView(DocumentWorker worker, string path) : IDispos
     }
 
     // Half a screen further down, then up, so ordinary scrolling never meets a blank page.
-    private void AddNearby(Size view, bool darkPages, List<TileRequest> missing)
+    private List<TileRequest> Nearby(Size view, bool darkPages, List<TileRequest> missing)
     {
+        var nearby = new List<TileRequest>();
         if (Viewport.IsEmpty)
         {
-            return;
+            return nearby;
         }
 
         var room = _cache.Limit - _cache.BytesInUse - missing.Sum(t => t.Bytes);
@@ -158,13 +207,23 @@ internal sealed class DocumentView(DocumentWorker worker, string path) : IDispos
                 var bounds = Viewport.Bounds(page);
                 foreach (var tile in TileGrid.Covering(Key(page, darkPages), bounds.Size, strip with { X = -bounds.X, Y = strip.Y - bounds.Y }))
                 {
-                    if (tile.Bytes <= room && _cache.Find(tile.Key) == null && !missing.Contains(tile))
+                    if (tile.Bytes <= room && _cache.Find(tile.Key) == null && !missing.Contains(tile) && !nearby.Contains(tile))
                     {
-                        missing.Add(tile);
+                        nearby.Add(tile);
                         room -= tile.Bytes;
                     }
                 }
             }
+        }
+
+        return nearby;
+    }
+
+    private void Return(Place? place)
+    {
+        if (place != null)
+        {
+            Viewport.GoTo(place.Value);
         }
     }
 

@@ -1,8 +1,10 @@
 using Pagelet.App;
 using Pagelet.Document;
 using Pagelet.Logging;
+using Pagelet.Native;
 using Pagelet.Settings;
 using Pagelet.Viewer;
+using Windows.Win32;
 
 namespace Pagelet;
 
@@ -26,7 +28,7 @@ internal static class Program
             log.Warning(warning);
         }
 
-        using var window = new MainWindow(settings, changed => Save(changed, log));
+        using var window = new MainWindow(settings, new WindowActions(changed => Save(changed, log), Shell.OpenInBrowser, text => Copy(text, log)));
         if (path != null && worker != null)
         {
             window.Open(path, worker);
@@ -35,6 +37,14 @@ internal static class Program
         window.Show();
         MessageLoop.Run();
         return 0;
+    }
+
+    private static void Copy(string text, FileLog log)
+    {
+        if (!Shell.CopyText(PInvoke.GetActiveWindow(), text))
+        {
+            log.Warning("Text was not copied: another program is using the clipboard.");
+        }
     }
 
     private static void Save(AppSettings settings, FileLog log)

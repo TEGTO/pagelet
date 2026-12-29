@@ -7,7 +7,11 @@ internal readonly record struct TileKey(int Page, float Scale, int Rotation, boo
     public bool SameLook(TileKey other) => Page == other.Page && Rotation == other.Rotation && Dark == other.Dark;
 }
 
-internal readonly record struct TileRequest(TileKey Key, Rectangle Bounds)
+internal abstract record WorkRequest(int Page);
+
+internal sealed record PageRequest(int Page) : WorkRequest(Page);
+
+internal sealed record TileRequest(TileKey Key, Rectangle Bounds) : WorkRequest(Key.Page)
 {
     public long Bytes => 4L * Bounds.Width * Bounds.Height;
 }

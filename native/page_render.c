@@ -57,6 +57,17 @@ void pgl_forget_pages(pgl_document *document)
     }
 }
 
+const pgl_parsed_page *pgl_find_parsed(const pgl_document *document, int page)
+{
+    int i;
+    for (i = 0; i < PGL_PARSED_PAGES; i++)
+    {
+        if (document->parsed[i].list && document->parsed[i].page == page)
+            return &document->parsed[i];
+    }
+    return NULL;
+}
+
 // Zooming, scrolling and the tiles of a large page draw the same pages again; parsing them once makes those cheap.
 // NULL when cancelled.
 static const pgl_parsed_page *parse_page(pgl_document *document, int page)
@@ -66,13 +77,10 @@ static const pgl_parsed_page *parse_page(pgl_document *document, int page)
     fz_display_list *list = NULL;
     fz_device *device = NULL;
     pgl_parsed_page *parsed = NULL;
-    int i;
+    const pgl_parsed_page *known = pgl_find_parsed(document, page);
 
-    for (i = 0; i < PGL_PARSED_PAGES; i++)
-    {
-        if (document->parsed[i].list && document->parsed[i].page == page)
-            return &document->parsed[i];
-    }
+    if (known)
+        return known;
 
     fz_var(loaded);
     fz_var(list);
