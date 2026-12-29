@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <math.h>
 #include <string.h>
 
 // Fonts, images and other decoded resources MuPDF may keep per document.
@@ -315,10 +316,11 @@ static void append_entries(fz_context *ctx, fz_buffer *text, const fz_outline *e
 {
     for (; entry; entry = entry->next)
     {
-        int i;
-        for (i = 0; i < level; i++)
-            fz_append_byte(ctx, text, '\t');
-        fz_append_string(ctx, text, entry->title ? entry->title : "");
+        int page = entry->uri && !fz_is_external_link(ctx, entry->uri) ? entry->page.page : -1;
+        const char *c;
+        fz_append_printf(ctx, text, "%d %d %d %g %g ", level, entry->is_open, page, isfinite(entry->x) ? entry->x : 0, isfinite(entry->y) ? entry->y : 0);
+        for (c = entry->title ? entry->title : ""; *c; c++)
+            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' '); // a line break would let the file make up further entries
         fz_append_byte(ctx, text, '\n');
         append_entries(ctx, text, entry->down, level + 1);
     }
@@ -342,6 +344,19 @@ pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, s
     {
         fz_drop_outline(ctx, outline);
         fz_drop_buffer(ctx, text);
+    }
+    fz_catch(ctx)
+        return pgl_caught(ctx);
+    return PGL_OK;
+}
+
+pgl_status pgl_free_pictures(pgl_document *document)
+{
+    fz_context *ctx = document->ctx;
+    fz_try(ctx)
+    {
+        pgl_forget_pages(document); // they hold on to their pictures
+        fz_empty_store(ctx);
     }
     fz_catch(ctx)
         return pgl_caught(ctx);

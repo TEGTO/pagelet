@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Text;
+using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Selection;
 using Pagelet.Viewer;
@@ -19,11 +20,14 @@ internal sealed class DocumentWorker : IDisposable
     private enum Job
     {
         Copy,
+        Contents,
         Measure,
         Search,
+        FreePictures,
     }
 
     private readonly string _path;
+    private readonly string? _password;
     private readonly object _gate = new();
     private readonly Queue<DocumentEvent> _finished = [];
     private readonly IEnumerator<bool>?[] _jobs = new IEnumerator<bool>?[Enum.GetValues<Job>().Length];
@@ -37,9 +41,9 @@ internal sealed class DocumentWorker : IDisposable
     private Action? _notify;
     private bool _stopping;
 
-    public DocumentWorker(string path)
+    public DocumentWorker(string path, string? password = null)
     {
-        _path = path;
+        (_path, _password) = (path, password);
         new Thread(Run, StackBytes) { IsBackground = true, Name = "Document" }.Start();
     }
 
@@ -105,6 +109,12 @@ internal sealed class DocumentWorker : IDisposable
     // Answers with TextCopied.
     public void Copy(TextSelection selection) => Start(Job.Copy, CopyText(selection));
 
+    // Answers with ContentsRead.
+    public void ReadContents() => Start(Job.Contents, FindContents());
+
+    // For a document nobody looks at for now. Whatever is wanted later is decoded again.
+    public void FreePictures() => Start(Job.FreePictures, DropPictures());
+
     public IReadOnlyList<DocumentEvent> Collect()
     {
         lock (_gate)
@@ -157,7 +167,9 @@ internal sealed class DocumentWorker : IDisposable
     {
         try
         {
-            using var document = PdfDocument.Open(_path);
+            // Before opening, or a change made in between would go unnoticed.
+            using var watch = new FileWatch(_path, () => Finish(new FileChanged(), isWork: false));
+            using var document = PdfDocument.Open(_path, _password);
             var sizes = new SizeF[document.PageCount];
             document.ReadPageSizes(0, sizes.AsSpan(0, 1));
             Array.Fill(sizes, sizes[0]);
@@ -175,7 +187,7 @@ internal sealed class DocumentWorker : IDisposable
         }
         catch (PdfException ex)
         {
-            Finish(new OpenFailed(ex.Message));
+            Finish(new OpenFailed(ex.Message, ex.PasswordNeeded));
         }
         finally
         {
@@ -302,6 +314,28 @@ internal sealed class DocumentWorker : IDisposable
         yield break;
     }
 
+    private IEnumerator<bool> FindContents()
+    {
+        ContentsEntry[] entries = [];
+        try
+        {
+            entries = _document!.ReadContents();
+        }
+        catch (PdfException)
+        {
+            // Shown like a document without contents: its pages are still readable.
+        }
+
+        Finish(new ContentsRead(entries));
+        yield break;
+    }
+
+    private IEnumerator<bool> DropPictures()
+    {
+        _document!.FreePictures();
+        yield break;
+    }
+
     private IEnumerator<bool> CopyText(TextSelection selection)
     {
         var copied = new StringBuilder();
@@ -379,12 +413,12 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    private void Finish(DocumentEvent result)
+    private void Finish(DocumentEvent result, bool isWork = true)
     {
         Action? notify;
         lock (_gate)
         {
-            if (_current != null)
+            if (isWork && _current != null)
             {
                 _wanted.Remove(_current); // finished in spite of an interruption
                 _current = null;

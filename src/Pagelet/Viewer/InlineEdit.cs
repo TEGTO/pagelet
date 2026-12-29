@@ -9,7 +9,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// A Windows edit box over a top bar field. The key handler sees each key first and returns whether it took it.
+// A Windows edit box over a field of the window. The style is one of the ES_ constants. The key handler sees each key first and returns whether it took it.
 internal sealed unsafe class InlineEdit : IDisposable
 {
     private const uint VkReturn = 0x0D;
@@ -24,13 +24,13 @@ internal sealed unsafe class InlineEdit : IDisposable
     private bool _swallowLetter;
     private HBRUSH _brush;
 
-    public InlineEdit(HWND parent, bool centred, Func<int, bool> key, Action? lostFocus = null)
+    public InlineEdit(HWND parent, int style, Func<int, bool> key, Action? lostFocus = null)
     {
         (_parent, _key, _lostFocus) = (parent, key, lostFocus);
         _self = GCHandle.Alloc(this);
         fixed (char* name = "EDIT")
         {
-            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)(PInvoke.ES_AUTOHSCROLL | (centred ? PInvoke.ES_CENTER : PInvoke.ES_LEFT)),
+            Handle = PInvoke.CreateWindowEx(0, name, null, WINDOW_STYLE.WS_CHILD | (WINDOW_STYLE)(PInvoke.ES_AUTOHSCROLL | style),
                 0, 0, 0, 0, parent, HMENU.Null, HINSTANCE.Null, null);
         }
 

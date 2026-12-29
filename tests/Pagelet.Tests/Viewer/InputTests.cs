@@ -1,3 +1,4 @@
+using System.Drawing;
 using Pagelet.Viewer;
 
 namespace Pagelet.Tests.Viewer;
@@ -11,6 +12,9 @@ public sealed class InputTests
     [TestCase(0x20, false, true, ViewCommand.PageUp)]
     [TestCase('F', true, false, ViewCommand.Find)]
     [TestCase(0x72, false, true, ViewCommand.FindPrevious)]
+    [TestCase('W', true, false, ViewCommand.CloseTab)]
+    [TestCase(0x09, true, true, ViewCommand.PreviousTab)]
+    [TestCase(0x7A, false, false, ViewCommand.FullScreen)]
     public void Find_KnownKey_ReturnsItsCommand(int key, bool ctrl, bool shift, object expected) =>
         Assert.That(KeyMap.Find(key, ctrl, shift), Is.EqualTo(expected));
 
@@ -27,7 +31,7 @@ public sealed class InputTests
     [TestCase(420)]
     public void TopBar_Searching_NeverOverlapsAndStaysInTheWindow(int width)
     {
-        var items = TopBar.Items(width, 1, searching: true);
+        var items = TopBar.Items(new Rectangle(0, 36, width, 40), 1, searching: true);
 
         using (Assert.EnterMultipleScope())
         {
@@ -35,6 +39,32 @@ public sealed class InputTests
             Assert.That(items[^1].Bounds.Right, Is.LessThanOrEqualTo(width));
             Assert.That(items.Select(i => i.Command), Does.Contain(ViewCommand.CloseFind));
         }
+    }
+
+    [TestCase(1)]
+    [TestCase(5)]
+    [TestCase(60)]
+    public void TitleBar_AnyNumberOfTabs_NeverReachesTheWindowButtons(int count)
+    {
+        var tabs = TitleBar.Tabs(800, 1, count, active: 0);
+        var buttons = TitleBar.Buttons(800, 1, count, isMaximized: false);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(tabs, Has.Count.EqualTo(count));
+            Assert.That(tabs.Zip(tabs.Skip(1), (a, b) => b.Bounds.Left - a.Bounds.Right), Is.All.Zero);
+            Assert.That(tabs[0].Bounds.Width, Is.InRange(1, 220));
+            Assert.That(buttons[0].Bounds.Left, Is.EqualTo(tabs[^1].Bounds.Right));
+            Assert.That(buttons[1].Bounds.Left - buttons[0].Bounds.Right, Is.GreaterThanOrEqualTo(39));
+        }
+    }
+
+    [Test]
+    public void TitleBar_NarrowTabs_OnlyTheActiveOneCanBeClosed()
+    {
+        var tabs = TitleBar.Tabs(800, 1, 12, active: 3);
+
+        Assert.That(tabs.Select((t, i) => (t.Close != null, i)).Where(t => t.Item1).Select(t => t.i), Is.EqualTo([3]));
     }
 
     [TestCase("150%", 1.5f)]

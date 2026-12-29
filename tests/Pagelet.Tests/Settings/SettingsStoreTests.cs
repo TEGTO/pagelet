@@ -21,7 +21,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true };
+        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true, ShowSidebar = true, SidebarPanel = SidebarPanel.Thumbnails, SidebarWidth = 300.5f };
 
         SettingsStore.Save(_path, settings);
 

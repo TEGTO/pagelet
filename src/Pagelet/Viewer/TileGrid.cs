@@ -4,7 +4,14 @@ namespace Pagelet.Viewer;
 
 internal readonly record struct TileKey(int Page, float Scale, int Rotation, bool Dark, int Column, int Row)
 {
-    public bool SameLook(TileKey other) => Page == other.Page && Rotation == other.Rotation && Dark == other.Dark;
+    // Tells the documents that share a cache apart.
+    public int Document { get; init; }
+
+    public bool IsThumbnail { get; init; }
+
+    public bool SamePage(TileKey other) => Document == other.Document && Page == other.Page && IsThumbnail == other.IsThumbnail;
+
+    public bool SameLook(TileKey other) => SamePage(other) && Rotation == other.Rotation && Dark == other.Dark;
 }
 
 internal abstract record WorkRequest(int Page);

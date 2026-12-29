@@ -6,7 +6,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Pagelet.Viewer;
 
-// Name and shortcut of each top bar button, shown by Windows on hover.
+// Name and shortcut of each button and the path of each tab, shown by Windows on hover.
 internal sealed unsafe class BarToolTips : IDisposable
 {
     private readonly HWND _parent;
@@ -23,14 +23,14 @@ internal sealed unsafe class BarToolTips : IDisposable
         }
     }
 
-    public void Update(IEnumerable<BarItem> items)
+    public void Update(IEnumerable<(Rectangle Bounds, string Tip)> items)
     {
         for (; _count > 0; _count--)
         {
             Send(PInvoke.TTM_DELTOOLW, _count - 1, Rectangle.Empty, string.Empty);
         }
 
-        foreach (var (_, bounds, tip) in items)
+        foreach (var (bounds, tip) in items)
         {
             Send(PInvoke.TTM_ADDTOOLW, _count++, bounds, tip);
         }

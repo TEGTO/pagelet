@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using Pagelet.Native;
+using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Selection;
 using Pagelet.Settings;
@@ -33,6 +34,19 @@ public sealed partial class MainWindowTests
     private const int VkMenu = 0x12;
     private const uint WmSysKeyDown = 0x0104;
     private const uint WmSetCursor = 0x0020;
+    private const uint WmMiddleDown = 0x0207;
+    private const uint WmHitTest = 0x0084;
+    private const uint WmFrameMouseMove = 0x00A0;
+    private const uint WmFrameLeftDown = 0x00A1;
+    private const uint WmFrameLeftUp = 0x00A2;
+    private const uint WmFrameMouseLeave = 0x02A2;
+    private const nint HtClient = 1;
+    private const nint HtCaption = 2;
+    private const nint HtMinButton = 8;
+    private const nint HtMaxButton = 9;
+    private const nint HtTop = 12;
+    private const nint HtTopLeft = 13;
+    private const nint HtClose = 20;
     private const uint FirstChild = 5;
     private const uint ClientOnlyFullContent = 3;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
@@ -42,6 +56,7 @@ public sealed partial class MainWindowTests
     private AppSettings? _saved;
     private readonly List<string> _opened = [];
     private string? _copied;
+    private readonly Dictionary<string, DocumentState> _states = [];
 
     private Viewport Viewport => _window.View!.Viewport;
 
@@ -54,7 +69,8 @@ public sealed partial class MainWindowTests
         _saved = null;
         _copied = null;
         _opened.Clear();
-        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t));
+        _states.Clear();
+        _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
@@ -134,7 +150,7 @@ public sealed partial class MainWindowTests
         Viewport.ZoomBy(2, Point.Empty);
         using var frame = new DibSurface(Viewport.Size);
         using var text = new TextPainter(1);
-        _window.View!.Draw(frame, new Rectangle(Point.Empty, frame.Size), Palette.Dark, darkPages: false, text);
+        _window.View!.Draw(frame, new Rectangle(Point.Empty, frame.Size), Palette.Dark, darkPages: false, text, []);
 
         using (Assert.EnterMultipleScope())
         {
@@ -306,7 +322,7 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(50));
         var x = Viewport.Size.Width - 3;
-        var top = TopBar.Height(DpiScale) + 2;
+        var top = _window.PageArea().Top + 2;
 
         Drag(new Point(x, top), new Point(x, top + 2000));
 
@@ -318,7 +334,7 @@ public sealed partial class MainWindowTests
     {
         Open(TestPdf.WithPages(1));
         Viewport.SetZoom(Zoom.Custom(4));
-        var y = TopBar.Height(DpiScale) + Viewport.Size.Height - 3;
+        var y = _window.PageArea().Top + Viewport.Size.Height - 3;
 
         Drag(new Point(1, y), new Point(3000, y));
 
@@ -442,7 +458,7 @@ public sealed partial class MainWindowTests
     public void Drag_HeldAtTheBottomEdge_KeepsScrollingAndSelecting()
     {
         OpenArticle();
-        var bottom = new Point(300, TopBar.Height(DpiScale) + Viewport.Size.Height - 1);
+        var bottom = new Point(300, _window.PageArea().Top + Viewport.Size.Height - 1);
 
         SendMessageW(_window.Handle, WmLeftDown, 1, At(OnPage(0, 73, 188)));
         SendMessageW(_window.Handle, WmMouseMove, 1, At(bottom));
@@ -621,6 +637,441 @@ public sealed partial class MainWindowTests
         Assert.That(Results, Is.Null);
     }
 
+    [Test]
+    public void Open_SecondPdf_AddsATabAndClosingItReturnsToTheFirst()
+    {
+        Open(TestPdf.WithPages(3));
+        var first = _window.View;
+        Open(TestPdf.WithPages(5), "b.pdf");
+        var second = _window.View!.PageText;
+
+        WithKey(VkControl, () => Key('W'));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(second, Is.EqualTo("1 / 5"));
+            Assert.That(_window.Tabs, Has.Count.EqualTo(1));
+            Assert.That(_window.View, Is.SameAs(first));
+        }
+    }
+
+    [Test]
+    public void Open_PdfThatIsAlreadyOpen_SwitchesToItsTab()
+    {
+        Open(TestPdf.WithPages(3));
+        var first = _window.View!;
+        Open(TestPdf.WithPages(5), "b.pdf");
+
+        _window.Open(first.Path.ToUpperInvariant());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.Tabs, Has.Count.EqualTo(2));
+            Assert.That(_window.View, Is.SameAs(first));
+        }
+    }
+
+    [Test]
+    public void Open_FileThatFailedBefore_TriesAgainInTheSameTab()
+    {
+        _window.Open(_folder.Write("a.pdf", [1, 2, 3]));
+        _window.Show();
+        PumpUntil(() => _window.View!.Error != null);
+
+        Open(TestPdf.WithPages(2));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.Tabs, Has.Count.EqualTo(1));
+            Assert.That(_window.View!.PageText, Is.EqualTo("1 / 2"));
+        }
+    }
+
+    [Test]
+    public void Tabs_KeysAndClicks_SwitchAndClose()
+    {
+        Open(TestPdf.WithPages(1));
+        Open(TestPdf.WithPages(2), "b.pdf");
+        Open(TestPdf.WithPages(3), "c.pdf");
+
+        WithKey(VkControl, () => Key(0x09));
+        var wrapped = _window.View!.PageText;
+        Drag(Center(_window.TabItems[1].Bounds), Center(_window.TabItems[1].Bounds));
+        var clicked = _window.View!.PageText;
+        Drag(Center(_window.TabItems[0].Close!.Value), Center(_window.TabItems[0].Close!.Value));
+        var afterClose = _window.View!.PageText;
+        SendMessageW(_window.Handle, WmMiddleDown, 0, At(Center(_window.TabItems[0].Bounds)));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(wrapped, Is.EqualTo("1 / 1"));
+            Assert.That(clicked, Is.EqualTo("1 / 2"));
+            Assert.That(afterClose, Is.EqualTo("1 / 2"));
+            Assert.That(_window.Tabs, Has.Count.EqualTo(1));
+            Assert.That(_window.View!.PageText, Is.EqualTo("1 / 3"));
+        }
+    }
+
+    [Test]
+    public void CloseTab_LastOne_ShowsTheHintAgain()
+    {
+        Open(TestPdf.WithPages(1));
+
+        WithKey(VkControl, () => Key('W'));
+        WithKey(VkControl, () => Key('W'));
+        WithKey(VkControl, () => Key(0x09));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.View, Is.Null);
+            Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(1));
+        }
+    }
+
+    [Test]
+    public void SwitchTab_WhileSearching_ClosesTheSearch()
+    {
+        Open(TestPdf.WithPages(1));
+        Open(TestPdf.WithPages(2, "needle"), "b.pdf");
+        var second = _window.View!;
+        WithKey(VkControl, () => Key('F'));
+        Type("needle");
+
+        WithKey(VkControl, () => SendMessageW(Editor, WmKeyDown, 0x09, 0));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.View, Is.Not.SameAs(second));
+            Assert.That(second.Text.Results, Is.Null);
+            Assert.That(IsWindowVisible(Editor), Is.False);
+        }
+    }
+
+    [Test]
+    public void Reopen_ClosedPdf_ReturnsToPlaceZoomAndRotation()
+    {
+        Open(TestPdf.Mixed());
+        Click(ViewCommand.RotateRight);
+        Viewport.SetZoom(Zoom.Custom(2));
+        Viewport.GoTo(2, new PointF(0, 300));
+        var before = Viewport.State;
+
+        WithKey(VkControl, () => Key('W'));
+        Open(TestPdf.Mixed());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(2));
+            Assert.That(Viewport.State.Place.Offset, Is.EqualTo(before.Place.Offset).Within(0.01));
+            Assert.That((Viewport.Zoom, Viewport.Rotation), Is.EqualTo((before.Zoom, before.Rotation)));
+        }
+    }
+
+    [Test]
+    public void Destroy_SeveralTabs_KeepsThePlaceOfEach()
+    {
+        Open(TestPdf.WithPages(9));
+        Key(0x23);
+        Open(TestPdf.WithPages(2), "b.pdf");
+
+        SendMessageW(_window.Handle, WmDestroy, 0, 0);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_states.Keys.Select(Path.GetFileName), Is.EquivalentTo(["a.pdf", "b.pdf"]));
+            Assert.That(_states.Single(s => s.Key.EndsWith("a.pdf", StringComparison.Ordinal)).Value.Place.Page, Is.GreaterThan(5));
+        }
+    }
+
+    [Test]
+    public void FileChanged_ByAnotherProgram_ReloadsAtTheSamePlace()
+    {
+        Open(TestPdf.WithPages(9));
+        Viewport.GoTo(5);
+        var old = _window.View;
+
+        _folder.Write("a.pdf", TestPdf.WithPages(12));
+        PumpUntil(() => _window.View != old && _window.View!.IsSettled);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.View!.PageText, Is.EqualTo("6 / 12"));
+            Assert.That(_window.Tabs, Has.Count.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public void FileChanged_IntoSomethingUnreadable_KeepsTheOldPages()
+    {
+        Open(TestPdf.WithPages(3));
+        var old = _window.View;
+
+        _folder.Write("a.pdf", [1, 2, 3]);
+        var clock = Stopwatch.StartNew();
+        PumpUntil(() => clock.Elapsed > TimeSpan.FromSeconds(1));
+        var afterBroken = _window.View;
+        _folder.Write("a.pdf", TestPdf.WithPages(4));
+        PumpUntil(() => _window.View != old && _window.View!.IsSettled);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(afterBroken, Is.SameAs(old));
+            Assert.That(_window.View!.PageText, Is.EqualTo("1 / 4"));
+        }
+    }
+
+    [Test]
+    public void ProtectedPdf_WrongThenRightPassword_Opens()
+    {
+        _window.Open(_folder.Write("a.pdf", File.ReadAllBytes(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256.pdf"))));
+        _window.Show();
+        PumpUntil(() => IsWindowVisible(Editor));
+        Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(2));
+
+        Type("wrong");
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        PumpUntil(() => _window.View is { TriedPassword: true, NeedsPassword: true } && IsWindowVisible(Editor));
+        Type("secret");
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        PumpUntil(() => _window.View!.IsSettled);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(_window.View!.PageText, Does.StartWith("1 / "));
+            Assert.That(IsWindowVisible(Editor), Is.False);
+        }
+    }
+
+    [Test]
+    public void Contents_ClickAndChevron_JumpAndOpen()
+    {
+        Open(TestPdf.Book());
+        Key(0x78);
+        PumpUntil(() => _window.View!.Contents != null);
+        Pump();
+        var rows = _window.View!.Contents!.RowCount;
+
+        ClickRow(1);
+        var section = (Viewport.Place.Page, _window.View.CurrentSection);
+        ClickRow(2, x: 12);
+        var opened = _window.View.Contents.RowCount;
+        ClickRow(4);
+        WithKey(VkMenu, () => SendMessageW(_window.Handle, WmSysKeyDown, 0x25, 0));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(rows, Is.EqualTo(4));
+            Assert.That(section, Is.EqualTo((1, (int?)1)));
+            Assert.That(opened, Is.EqualTo(5));
+            Assert.That(Viewport.Y, Is.Zero);
+            Assert.That(_saved!.ShowSidebar, Is.True);
+        }
+    }
+
+    [Test]
+    public void Contents_PdfWithoutAny_SaysSo()
+    {
+        Open(TestPdf.WithPages(1));
+
+        Key(0x78);
+        PumpUntil(() => _window.View!.Contents != null);
+
+        Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(3));
+    }
+
+    [Test]
+    public void Thumbnails_ShownScrolledAndClicked_JumpToThePage()
+    {
+        Open(TestPdf.WithPages(40));
+        Key(0x78);
+        Click(ViewCommand.ShowThumbnails);
+        PumpUntil(() => _window.View!.IsSettled);
+        var rows = _window.View!.ThumbnailRows;
+
+        SendMessageW(_window.Handle, WmMouseWheel, -120 * 5 << 16, AtScreen(new Point(50, 300)));
+        var scrolled = rows.Y;
+        PumpUntil(() => _window.View.IsSettled);
+        var row = rows.Visible.First + 1;
+        ClickRow(row);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(scrolled, Is.GreaterThan(0));
+            Assert.That(row, Is.GreaterThan(1));
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(row));
+            Assert.That(_saved!.SidebarPanel, Is.EqualTo(SidebarPanel.Thumbnails));
+        }
+    }
+
+    [Test]
+    public void Thumbnails_PageJump_FollowsInTheList()
+    {
+        Open(TestPdf.WithPages(40));
+        Key(0x78);
+        Click(ViewCommand.ShowThumbnails);
+
+        Key(0x23);
+        PumpUntil(() => _window.View!.IsSettled && _window.View.ThumbnailRows.Visible.Last == 39);
+
+        Assert.That(_window.View!.ThumbnailRows.Y, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void Sidebar_ScrollThumbDragged_ReachesTheLastPage()
+    {
+        Open(TestPdf.WithPages(40));
+        Key(0x78);
+        Click(ViewCommand.ShowThumbnails);
+        var thumb = new Point(_window.PageArea().Left - (int)(6 * DpiScale), _window.PageArea().Top + (int)(45 * DpiScale));
+
+        Drag(thumb, thumb with { Y = 3000 });
+
+        Assert.That(_window.View!.ThumbnailRows.Visible.Last, Is.EqualTo(39));
+    }
+
+    [Test]
+    public void Sidebar_EdgeDragged_ChangesItsWidthWithinLimits()
+    {
+        Open(TestPdf.WithPages(1));
+        Key(0x78);
+        var edge = new Point(_window.PageArea().Left, 400);
+        var shape = ShapeAt(edge);
+
+        Drag(edge, edge with { X = edge.X + 60 });
+        var wider = _window.PageArea().Left;
+        Drag(edge with { X = wider }, edge with { X = 5 });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(shape, Is.EqualTo(PointerShape.Resize));
+            Assert.That(wider, Is.EqualTo(edge.X + 60).Within(1));
+            Assert.That(_saved!.SidebarWidth, Is.EqualTo(Sidebar.MinWidth));
+            Assert.That(Viewport.Size.Width, Is.EqualTo(_window.PageArea().Width));
+        }
+    }
+
+    [Test]
+    public void FullScreen_F11AndEscape_HidesEverythingButThePagesAndComesBack()
+    {
+        Open(TestPdf.WithPages(3, "needle"));
+        Key(0x78);
+        GetClientRect(_window.Handle, out var before);
+
+        Key(0x7A);
+        var full = _window.PageArea().Location;
+        WithKey(VkControl, () => Key('F'));
+        var searching = _window.PageArea().Top;
+        SendMessageW(Editor, WmKeyDown, VkEscape, 0);
+        var stillFull = _window.PageArea().Top;
+        Key((int)VkEscape);
+        GetClientRect(_window.Handle, out var after);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(full, Is.EqualTo(Point.Empty));
+            Assert.That(searching, Is.EqualTo(TopBar.Height(DpiScale)));
+            Assert.That(stillFull, Is.Zero);
+            Assert.That(after, Is.EqualTo(before));
+            Assert.That(_window.PageArea().Left, Is.GreaterThan(0));
+        }
+    }
+
+    [Test]
+    public void FullScreen_GoToPage_BringsTheBarOnlyWhileTyping()
+    {
+        Open(TestPdf.WithPages(9));
+        Key(0x7A);
+
+        WithKey(VkControl, () => Key('G'));
+        var typing = _window.PageArea().Top;
+        Type("4");
+        SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(typing, Is.GreaterThan(0));
+            Assert.That(_window.PageArea().Top, Is.Zero);
+            Assert.That(Viewport.CurrentPage, Is.EqualTo(3));
+        }
+    }
+
+    [Test]
+    public void Minimize_AndRestore_KeepsThePlace()
+    {
+        Open(TestPdf.WithPages(9));
+        Viewport.GoTo(4, new PointF(0, 200));
+        var before = Viewport.State;
+
+        ClickFrame(HtMinButton);
+        PumpUntil(() => IsIconic(_window.Handle));
+        _window.BringToFront();
+        PumpUntil(() => !IsIconic(_window.Handle) && _window.View!.IsSettled);
+
+        Assert.That(Viewport.State, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void TitleBar_EachPart_IsKnownToWindows()
+    {
+        Open(TestPdf.WithPages(1));
+        var free = _window.BarItems.First(i => i.Command == ViewCommand.Open).Bounds.Right + 10;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(HitAt(Center(_window.TabItems[0].Bounds)), Is.EqualTo(HtClient));
+            Assert.That(HitAt(new Point(free, 20)), Is.EqualTo(HtCaption));
+            Assert.That(HitAt(new Point(free, 0)), Is.EqualTo(HtTop));
+            Assert.That(HitAt(new Point(0, 0)), Is.EqualTo(HtTopLeft));
+            Assert.That(HitAt(CenterOf(ViewCommand.Minimize)), Is.EqualTo(HtMinButton));
+            Assert.That(HitAt(CenterOf(ViewCommand.Maximize)), Is.EqualTo(HtMaxButton));
+            Assert.That(HitAt(CenterOf(ViewCommand.CloseWindow)), Is.EqualTo(HtClose));
+            Assert.That(HitAt(new Point(300, 300)), Is.EqualTo(HtClient));
+        }
+    }
+
+    [Test]
+    public void MaximizeButton_PressedTwice_FillsTheScreenAndRestores()
+    {
+        Open(TestPdf.WithPages(1));
+        SendMessageW(_window.Handle, WmFrameMouseMove, HtMaxButton, AtScreen(CenterOf(ViewCommand.Maximize)));
+
+        ClickFrame(HtMaxButton);
+        PumpUntil(() => _window.BarItems.Any(i => i.Command == ViewCommand.Restore));
+        var tabs = _window.TabItems[0].Bounds.Top;
+        ClickFrame(HtMaxButton);
+        PumpUntil(() => _window.BarItems.Any(i => i.Command == ViewCommand.Maximize));
+        SendMessageW(_window.Handle, WmFrameMouseLeave, 0, 0);
+
+        Assert.That(tabs, Is.Zero);
+    }
+
+    private static Point Center(Rectangle bounds) => new(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
+
+    private Point CenterOf(ViewCommand command) => Center(_window.BarItems.First(i => i.Command == command).Bounds);
+
+    private void ClickRow(int row, int x = 90)
+    {
+        var rows = _window.View!.Contents != null && _saved!.SidebarPanel == SidebarPanel.Contents ? _window.View.ContentsRows : _window.View.ThumbnailRows;
+        var top = _window.PageArea().Bottom - rows.View;
+        var at = new Point((int)(x * DpiScale), top + rows.Top(row) + (rows.RowHeight / 2));
+        Drag(at, at);
+    }
+
+    private void ClickFrame(nint part)
+    {
+        SendMessageW(_window.Handle, WmFrameLeftDown, part, 0);
+        SendMessageW(_window.Handle, WmFrameLeftUp, part, 0);
+    }
+
+    private nint HitAt(Point at) => SendMessageW(_window.Handle, WmHitTest, 0, AtScreen(at));
+
+    private nint AtScreen(Point at)
+    {
+        var point = new ScreenPoint { X = at.X, Y = at.Y };
+        ClientToScreen(_window.Handle, ref point);
+        return At(new Point(point.X, point.Y));
+    }
+
     private SearchResults? Results => _window.View!.Text.Results;
 
     private void OpenArticle()
@@ -647,7 +1098,7 @@ public sealed partial class MainWindowTests
     private Point OnPage(int page, float x, float y)
     {
         var at = Viewport.ToScreen(page, new RectangleF(x, y, 0, 0)).Location;
-        return new Point(at.X, at.Y + TopBar.Height(DpiScale));
+        return new Point(at.X, at.Y + _window.PageArea().Top);
     }
 
     [Test]
@@ -692,17 +1143,24 @@ public sealed partial class MainWindowTests
 
     private nint Editor => GetWindow(_window.Handle, FirstChild);
 
-    private void Open(byte[] pdf)
+    private void Keep(IReadOnlyList<(string Path, DocumentState State)> states)
     {
-        _window.Open(_folder.Write("a.pdf", pdf));
+        foreach (var (path, state) in states)
+        {
+            _states[path] = state;
+        }
+    }
+
+    private void Open(byte[] pdf, string name = "a.pdf")
+    {
+        _window.Open(_folder.Write(name, pdf));
         _window.Show();
         PumpUntil(() => _window.View!.IsSettled);
     }
 
     private void Click(ViewCommand command)
     {
-        var bounds = _window.BarItems.First(i => i.Command == command).Bounds;
-        var center = new Point(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
+        var center = CenterOf(command);
         Drag(center, center);
     }
 
@@ -766,7 +1224,7 @@ public sealed partial class MainWindowTests
         GetClientRect(_window.Handle, out var client);
         using var surface = new DibSurface(new Size(client.Right, client.Bottom));
         PrintWindow(_window.Handle, surface.Dc, ClientOnlyFullContent);
-        return [.. surface.Pixels()[(client.Right * TopBar.Height(DpiScale))..].ToArray().Select(p => p & RgbMask)];
+        return [.. surface.Pixels()[(client.Right * _window.PageArea().Top)..].ToArray().Select(p => p & RgbMask)];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -776,6 +1234,13 @@ public sealed partial class MainWindowTests
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint
+    {
+        public int X;
+        public int Y;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -828,6 +1293,14 @@ public sealed partial class MainWindowTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetKeyboardState(byte[] keys);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(nint window, ref ScreenPoint point);
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmFlush();

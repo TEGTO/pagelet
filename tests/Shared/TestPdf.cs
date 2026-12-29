@@ -170,6 +170,28 @@ internal sealed class TestPdf
         static string Link(int bottom, string target) => $"<< /Type /Annot /Subtype /Link /Rect [72 {bottom} 172 {bottom + 20}] /Border [0 0 0] {target} >>";
     }
 
+    // Six pages. Contents: "Part one" (page 1, open) with "Section" (middle of page 2), "Part two" (page 4, closed) with
+    // "Hidden" (page 5), and "Website", which leads out of the document.
+    public static byte[] Book()
+    {
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>");
+        pdf.Add($"<< /Type /Pages /Count 6 /Kids [{string.Join(' ', Enumerable.Range(0, 6).Select(i => $"{10 + (i * 2)} 0 R"))}] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add("<< /Type /Outlines /First 5 0 R /Last 9 0 R /Count 4 >>");
+        pdf.Add("<< /Title (Part\\none) /Parent 4 0 R /Next 7 0 R /First 6 0 R /Last 6 0 R /Count 1 /Dest [10 0 R /Fit] >>");
+        pdf.Add("<< /Title (Section) /Parent 5 0 R /Dest [12 0 R /XYZ 0 392 0] >>");
+        pdf.Add("<< /Title (Part two) /Parent 4 0 R /Prev 5 0 R /Next 9 0 R /First 8 0 R /Last 8 0 R /Count -1 /Dest [16 0 R /Fit] >>");
+        pdf.Add("<< /Title (Hidden) /Parent 7 0 R /Dest [18 0 R /Fit] >>");
+        pdf.Add("<< /Title (Website) /Parent 4 0 R /Prev 7 0 R /A << /S /URI /URI (https://example.com/) >> >>");
+        for (var i = 0; i < 6; i++)
+        {
+            pdf.AddPage($"BT /F1 24 Tf 72 700 Td (Page {i + 1}) Tj ET", "3 0 R");
+        }
+
+        return pdf.Build();
+    }
+
     private static string Picture(string color) =>
         $"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {color.Length + 1} >>\nstream\n{color}>\nendstream";
 

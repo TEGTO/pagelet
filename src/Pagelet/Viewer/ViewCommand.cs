@@ -31,6 +31,17 @@ internal enum ViewCommand
     Cancel,
     Back,
     Forward,
+    CloseTab,
+    NextTab,
+    PreviousTab,
+    ToggleSidebar,
+    ShowContents,
+    ShowThumbnails,
+    FullScreen,
+    Minimize,
+    Maximize,
+    Restore,
+    CloseWindow,
 }
 
 internal static class KeyMap
@@ -77,6 +88,11 @@ internal static class KeyMap
         [0x1B] = ViewCommand.Cancel,
         [Alt | 0x25] = ViewCommand.Back,
         [Alt | 0x27] = ViewCommand.Forward,
+        [Ctrl | 'W'] = ViewCommand.CloseTab,
+        [Ctrl | 0x09] = ViewCommand.NextTab,
+        [Ctrl | Shift | 0x09] = ViewCommand.PreviousTab,
+        [0x78] = ViewCommand.ToggleSidebar,
+        [0x7A] = ViewCommand.FullScreen,
     };
 
     public static ViewCommand? Find(int virtualKey, bool ctrl, bool shift, bool alt = false)

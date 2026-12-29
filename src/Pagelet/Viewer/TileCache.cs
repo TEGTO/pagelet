@@ -2,7 +2,7 @@ using System.Drawing;
 
 namespace Pagelet.Viewer;
 
-// Rendered tiles up to a size limit, least recently shown dropped first. What the current frame shows always stays.
+// Rendered tiles of all tabs up to a size limit, least recently shown dropped first. What the current frame shows always stays.
 internal sealed class TileCache(long limit) : IDisposable
 {
     private readonly Dictionary<TileKey, Entry> _tiles = [];
@@ -50,13 +50,7 @@ internal sealed class TileCache(long limit) : IDisposable
         return best?.Select(e => Find(e.Image.Key)!).ToList() ?? [];
     }
 
-    public void DropStandIns(TileKey page)
-    {
-        foreach (var key in _tiles.Keys.Where(k => k.Page == page.Page && !(k.SameLook(page) && k.Scale.Equals(page.Scale))).ToList())
-        {
-            Remove(key);
-        }
-    }
+    public void DropStandIns(TileKey page) => RemoveWhere(k => k.SamePage(page) && !(k.SameLook(page) && k.Scale.Equals(page.Scale)));
 
     public void Trim()
     {
@@ -76,21 +70,23 @@ internal sealed class TileCache(long limit) : IDisposable
         }
     }
 
-    public void Clear()
-    {
-        foreach (var key in _tiles.Keys.ToList())
-        {
-            Remove(key);
-        }
-    }
+    public void Forget(int document) => RemoveWhere(k => k.Document == document);
 
-    public void Dispose() => Clear();
+    public void Dispose() => RemoveWhere(_ => true);
 
     private static float Covered(TileImage image, RectangleF points)
     {
         var scale = image.Key.Scale;
         var part = RectangleF.Intersect(points, new RectangleF(image.Bounds.X / scale, image.Bounds.Y / scale, image.Bounds.Width / scale, image.Bounds.Height / scale));
         return part.Width * part.Height;
+    }
+
+    private void RemoveWhere(Func<TileKey, bool> unwanted)
+    {
+        foreach (var key in _tiles.Keys.Where(unwanted).ToList())
+        {
+            Remove(key);
+        }
     }
 
     private void Remove(TileKey key)

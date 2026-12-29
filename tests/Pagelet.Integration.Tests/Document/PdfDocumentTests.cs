@@ -1,5 +1,6 @@
 using System.Drawing;
 using Pagelet.Document;
+using Pagelet.Navigation;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
 
@@ -27,7 +28,7 @@ public sealed class PdfDocumentTests
             Assert.That(document.PageCount, Is.EqualTo(3));
             Assert.That(Sizes(document), Is.All.EqualTo(new SizeF(612, 792)));
             Assert.That(document.ReadPageText(1)!.Letters, Does.Contain("Page 2").And.Contain("hello"));
-            Assert.That(document.Contents(), Is.EqualTo("Chapter 1\n"));
+            Assert.That(document.ReadContents(), Is.EqualTo([new ContentsEntry(0, "Chapter 1", 0, PointF.Empty, IsOpen: false)]));
             Assert.That(document.CanAnnotate, Is.True);
         }
     }
@@ -151,7 +152,7 @@ public sealed class PdfDocumentTests
         {
             Assert.That(pixels[(300 * 612) + 150], Is.EqualTo(0xFFFF0000));
             Assert.That(pixels[0], Is.EqualTo(Palette.DarkPaper));
-            Assert.That(pixels, Has.Some.EqualTo(0xFFE6E6EB));
+            Assert.That(pixels, Has.Some.EqualTo(0xFFE4E4E4));
         }
     }
 

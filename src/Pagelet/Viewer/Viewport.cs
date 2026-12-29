@@ -102,6 +102,23 @@ internal sealed class Viewport
         }
     }
 
+    // Across is the middle of the screen as a share of the document's width.
+    public DocumentState State => new(Place, (X + (Size.Width / 2.0)) / Layout.Width, Zoom, Rotation);
+
+    public void Restore(DocumentState state)
+    {
+        (Zoom, Rotation) = (state.Zoom, state.Rotation);
+        Layout = Build();
+        if (!IsEmpty)
+        {
+            GoTo(state.Place);
+            ScrollTo((state.Across * Layout.Width) - (Size.Width / 2.0), Y);
+        }
+    }
+
+    // In points, as the page is turned now.
+    public SizeF PageSize(int page) => Rotation % 180 == 0 ? _pages[page] : new SizeF(_pages[page].Height, _pages[page].Width);
+
     public void GoTo(int page)
     {
         if (!IsEmpty)

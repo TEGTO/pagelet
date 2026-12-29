@@ -80,8 +80,11 @@ PGL_API pgl_status pgl_annotation_count(pgl_document *document, int page, int *c
 
 // Adds an entry under the top-level group in the contents tree, creating the group at the end if it is missing.
 PGL_API pgl_status pgl_add_bookmark(pgl_document *document, const char *group, const char *title, int page, float y);
-// One line per entry, indented by a tab per level.
+// One line per entry, parents before their children: "level open page x y title". The page is -1 when it leads to none.
 PGL_API pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, size_t *needed);
+
+// Drops decoded pictures and parsed pages, which are read again when needed.
+PGL_API pgl_status pgl_free_pictures(pgl_document *document);
 
 // Appends the changes to a file that must already be a byte-for-byte copy of the opened one.
 PGL_API pgl_status pgl_append_changes(pgl_document *document, const char *copy_path);

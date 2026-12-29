@@ -121,6 +121,35 @@ public sealed class TileTests
     }
 
     [Test]
+    public void DropStandIns_ThumbnailOrOtherDocument_Stay()
+    {
+        using var cache = new TileCache(limit: 10_000);
+        cache.Add(Tile(0, Page with { IsThumbnail = true, Scale = 0.2f }));
+        cache.Add(Tile(0, Page with { Document = 2, Scale = 2 }));
+        cache.Add(Tile(0, Page with { Scale = 3 }));
+
+        cache.DropStandIns(Page);
+
+        Assert.That(cache.Count, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Forget_Document_ReturnsOnlyItsMemory()
+    {
+        using var cache = new TileCache(limit: 10_000);
+        cache.Add(Tile(0, Page with { Document = 1 }));
+        cache.Add(Tile(0, Page with { Document = 2 }));
+
+        cache.Forget(1);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(cache.Find(Page with { Document = 2 }), Is.Not.Null);
+            Assert.That(cache.Bytes, Is.EqualTo(400));
+        }
+    }
+
+    [Test]
     public void Pixels_AfterDispose_Throws()
     {
         var image = Tile(0);
@@ -129,5 +158,5 @@ public sealed class TileTests
         Assert.That(() => image.Pixels().Length, Throws.TypeOf<ObjectDisposedException>());
     }
 
-    private static TileImage Tile(int page) => new(new TileRequest(Page with { Page = page }, new Rectangle(0, 0, 10, 10)));
+    private static TileImage Tile(int page, TileKey? key = null) => new(new TileRequest(key ?? Page with { Page = page }, new Rectangle(0, 0, 10, 10)));
 }

@@ -102,6 +102,9 @@ internal static unsafe partial class MuPdf
     [LibraryImport(Library, EntryPoint = "pgl_contents")]
     public static partial MuPdfStatus Contents(MuPdfHandle document, byte* buffer, nuint capacity, out nuint needed);
 
+    [LibraryImport(Library, EntryPoint = "pgl_free_pictures")]
+    public static partial MuPdfStatus FreePictures(MuPdfHandle document);
+
     [LibraryImport(Library, EntryPoint = "pgl_append_changes", StringMarshalling = StringMarshalling.Utf8)]
     public static partial MuPdfStatus AppendChanges(MuPdfHandle document, string copyPath);
 }

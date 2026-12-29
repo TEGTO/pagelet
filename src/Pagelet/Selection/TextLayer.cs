@@ -148,7 +148,7 @@ internal sealed class TextLayer(DocumentWorker worker, Viewport viewport)
                 Mark(match, color, strength);
             }
 
-            Mark(Selection?.On(page) ?? default, Palette.Accent, SelectionStrength);
+            Mark(Selection?.On(page) ?? default, Palette.Selection, SelectionStrength);
 
             void Mark(TextSpan span, uint color, int strength)
             {

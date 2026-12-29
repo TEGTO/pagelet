@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using Pagelet.Document;
+using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
@@ -217,6 +218,62 @@ public sealed class DocumentWorkerTests
         worker.Dispose();
 
         Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+    }
+
+    [Test]
+    public void ReadContents_Book_DeliversEveryLevelWithItsTarget()
+    {
+        using var worker = Open(TestPdf.Book());
+
+        worker.ReadContents();
+        var entries = CollectUntil<ContentsRead>(worker).OfType<ContentsRead>().Single().Entries;
+
+        Assert.That(entries, Is.EqualTo([
+            new ContentsEntry(0, "Part one", 0, PointF.Empty, IsOpen: true),
+            new ContentsEntry(1, "Section", 1, new PointF(0, 400), IsOpen: false),
+            new ContentsEntry(0, "Part two", 3, PointF.Empty, IsOpen: false),
+            new ContentsEntry(1, "Hidden", 4, PointF.Empty, IsOpen: false),
+            new ContentsEntry(0, "Website", -1, PointF.Empty, IsOpen: false),
+        ]));
+    }
+
+    [Test]
+    public void FreePictures_ThenWantATile_StillRendersIt()
+    {
+        using var worker = Open(TestPdf.Mixed());
+        worker.Want([Request(FirstPage)]);
+        CollectUntil<TileRendered>(worker).OfType<TileRendered>().Single().Image.Dispose();
+
+        worker.FreePictures();
+        worker.ReadContents();
+        CollectUntil<ContentsRead>(worker);
+        worker.Want([Request(FirstPage)]);
+        using var image = CollectUntil<TileRendered>(worker).OfType<TileRendered>().Single().Image;
+
+        Assert.That(image.Pixels().ToArray(), Has.Some.EqualTo(0xFFFF0000));
+    }
+
+    [TestCase(null, true)]
+    [TestCase("wrong", true)]
+    [TestCase("secret", false)]
+    public void Open_ProtectedFile_NeedsTheRightPassword(string? password, bool needed)
+    {
+        using var worker = new DocumentWorker(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256.pdf"), password);
+
+        var first = CollectUntil<DocumentEvent>(worker)[0];
+
+        Assert.That(first is OpenFailed { PasswordNeeded: true }, Is.EqualTo(needed));
+    }
+
+    [Test]
+    public void FileReplaced_ByAnotherProgram_IsReported()
+    {
+        using var worker = Open(TestPdf.WithPages(1));
+        CollectUntil<PagesMeasured>(worker);
+
+        File.Replace(_folder.Write("new.pdf", TestPdf.WithPages(2)), Path.Combine(_folder.Path, "a.pdf"), null);
+
+        Assert.That(CollectUntil<FileChanged>(worker).OfType<FileChanged>().Count(), Is.EqualTo(1));
     }
 
     private DocumentWorker Open(byte[] pdf) => new(_folder.Write("a.pdf", pdf));

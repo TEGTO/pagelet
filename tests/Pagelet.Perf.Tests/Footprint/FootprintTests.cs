@@ -10,6 +10,8 @@ public sealed partial class FootprintTests
     private const long MaxPrivateBytes = 40 * 1024 * 1024;
     // The page cache (48 MB) and MuPDF's store (32 MB) are allowed to fill up.
     private const long MaxGrowthAfterScroll = 80 * 1024 * 1024;
+    // One decoded page of the scan is 25 MB.
+    private const long MinPictureBytes = 20 * 1024 * 1024;
     private const long MaxExeBytes = 10 * 1024 * 1024;
     private static readonly TimeSpan MaxIdleCpu = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan MaxFrame = TimeSpan.FromMilliseconds(16);
@@ -21,6 +23,7 @@ public sealed partial class FootprintTests
     private const uint WmMouseMove = 0x0200;
     private const uint WmLeftDown = 0x0201;
     private const uint WmLeftUp = 0x0202;
+    private const int Minimize = 6;
     private const nint VkPageDown = 0x22;
     private const nint VkHome = 0x24;
     private const nint MkControl = 0x8;
@@ -37,7 +40,7 @@ public sealed partial class FootprintTests
         Assume.That(File.Exists(_exe), Is.True, $"published exe not found at {_exe}; run dotnet publish first");
 
         _folder = new TempFolder();
-        _app = Process.Start(_exe, [_folder.Write("text.pdf", TestPdf.ForBenchmark(100))]);
+        _app = Start(_folder.Write("text.pdf", TestPdf.ForBenchmark(100)));
         Assert.That(_app.WaitForInputIdle(10_000), Is.True);
         await Task.Delay(SettleTime);
     }
@@ -87,7 +90,7 @@ public sealed partial class FootprintTests
         var scale = GetDpiForWindow(_app.MainWindowHandle) / 96f;
         SendMessageW(_app.MainWindowHandle, WmKeyDown, VkHome, 0);
         await Task.Delay(SettleTime);
-        SendMessageW(_app.MainWindowHandle, WmLeftDown, 1, At(150, 214));
+        SendMessageW(_app.MainWindowHandle, WmLeftDown, 1, At(150, 250));
         SendMessageW(_app.MainWindowHandle, WmMouseMove, 1, At(150, 5000));
         try
         {
@@ -118,6 +121,38 @@ public sealed partial class FootprintTests
         await TestContext.Out.WriteLineAsync($"private after scrolling: {_app.PrivateMemorySize64 / 1024.0 / 1024:F1} MB");
 
         Assert.That(_app.PrivateMemorySize64 - before, Is.LessThanOrEqualTo(MaxGrowthAfterScroll));
+    }
+
+    [Test, Order(5)]
+    public async Task Minimized_Scan_ReturnsTheMemoryOfItsPictures()
+    {
+        using var home = new TempFolder();
+        using var app = Start(home.Write("scan.pdf", TestPdf.Scan()), home);
+        try
+        {
+            Assert.That(app.WaitForInputIdle(10_000), Is.True);
+            await Task.Delay(SettleTime);
+            app.Refresh();
+            var before = app.PrivateMemorySize64;
+            ShowWindow(app.MainWindowHandle, Minimize);
+            await Task.Delay(SettleTime);
+            app.Refresh();
+            await TestContext.Out.WriteLineAsync($"scan: {before / 1024.0 / 1024:F1} MB, minimized {app.PrivateMemorySize64 / 1024.0 / 1024:F1} MB");
+
+            Assert.That(before - app.PrivateMemorySize64, Is.GreaterThan(MinPictureBytes));
+        }
+        finally
+        {
+            app.Kill();
+            await app.WaitForExitAsync();
+        }
+    }
+
+    private Process Start(string pdf, TempFolder? home = null)
+    {
+        var start = new ProcessStartInfo(_exe, [pdf]);
+        start.Environment["PAGELET_HOME"] = (home ?? _folder).Path;
+        return Process.Start(start)!;
     }
 
     private static IEnumerable<nint> Wheel(int direction, int count, nint keys = 0) => Enumerable.Repeat((direction * 120 << 16) | keys, count);
@@ -160,6 +195,10 @@ public sealed partial class FootprintTests
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint window, int command);
 
     [LibraryImport("user32.dll")]
     private static partial nint SendMessageW(nint window, uint message, nint wParam, nint lParam);

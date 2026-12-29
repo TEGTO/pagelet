@@ -16,6 +16,8 @@ $root = Split-Path $PSScriptRoot
 $sumatraData = Join-Path $root 'artifacts\sumatra-data' # keeps the benchmark out of the user's own SumatraPDF settings
 New-Item -ItemType Directory -Force $sumatraData | Out-Null
 
+$env:PAGELET_HOME = Join-Path $root 'artifacts\pagelet-data' # the same for Pagelet, and away from a window that is already open
+
 $readers = @(
     @{ Name = 'Pagelet'; Exe = "$root\artifacts\publish\Pagelet.exe"; Folder = "$root\artifacts\publish"; Arguments = '"{0}"' }
     @{ Name = 'Okular'; Exe = $Okular; Folder = Split-Path (Split-Path $Okular); Arguments = '"{0}"' }
@@ -106,6 +108,7 @@ function Get-Tree([int]$Id, [datetime]$Launched) {
 function Get-Median($Values) { ($Values | Sort-Object)[[int][Math]::Floor($Values.Count / 2)] }
 
 function Measure-Open($Reader, [string]$Path) {
+    Remove-Item "$env:PAGELET_HOME\documents.json" -ErrorAction SilentlyContinue # or the PDF opens where the last run left it
     $launched = Get-Date
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process $Reader.Exe -ArgumentList ($Reader.Arguments -f $Path) -PassThru

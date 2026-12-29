@@ -43,6 +43,17 @@ internal static class Icons
         [new(5.5f, 5.5f), new(13.5f, 5.5f), new(13.5f, 14), new(5.5f, 14), new(5.5f, 5.5f)], [new(3.6f, 10.5f), new(2.5f, 10.5f), new(2.5f, 2), new(10.5f, 2), new(10.5f, 3.4f)],
     ];
 
+    private static readonly PointF[][] Right = [[new(5.8f, 3.5f), new(10.3f, 8), new(5.8f, 12.5f)]];
+    private static readonly PointF[][] SidePanel = [Box(1.5f, 2.5f, 13, 11), [new(6, 2.5f), new(6, 13.5f)]];
+    private static readonly PointF[][] List =
+    [
+        [new(1.5f, 4), new(3, 4)], [new(5.5f, 4), new(14.5f, 4)], [new(3.5f, 8), new(5, 8)], [new(7.5f, 8), new(14.5f, 8)], [new(3.5f, 12), new(5, 12)], [new(7.5f, 12), new(14.5f, 12)],
+    ];
+
+    private static readonly PointF[][] Previews = [Box(2, 1.5f, 5, 5.5f), Box(9, 1.5f, 5, 5.5f), Box(2, 9, 5, 5.5f), Box(9, 9, 5, 5.5f)];
+    private static readonly PointF[][] Square = [Box(3.5f, 3.5f, 9, 9)];
+    private static readonly PointF[][] Squares = [Box(3.5f, 5.5f, 7, 7), [new(5.5f, 5.5f), new(5.5f, 3.5f), new(12.5f, 3.5f), new(12.5f, 10.5f), new(10.5f, 10.5f)]];
+
     private static readonly Dictionary<ViewCommand, PointF[][]> Lines = new()
     {
         [ViewCommand.ZoomOut] = Minus,
@@ -58,18 +69,37 @@ internal static class Icons
         [ViewCommand.FindNext] = Down,
         [ViewCommand.CloseFind] = Cross,
         [ViewCommand.Copy] = Sheets,
+        [ViewCommand.Open] = Plus,
+        [ViewCommand.CloseTab] = Cross,
+        [ViewCommand.ToggleSidebar] = SidePanel,
+        [ViewCommand.ShowContents] = List,
+        [ViewCommand.ShowThumbnails] = Previews,
+        [ViewCommand.Minimize] = Minus,
+        [ViewCommand.Maximize] = Square,
+        [ViewCommand.Restore] = Squares,
+        [ViewCommand.CloseWindow] = Cross,
     };
 
-    public static void Draw(ViewCommand command, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color)
+    public static void Draw(ViewCommand command, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color) =>
+        Draw(Lines[command], pixels, stride, clip, button, dpiScale, color);
+
+    // Beside a parent in the contents.
+    public static void DrawChevron(bool open, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color) =>
+        Draw(open ? Down : Right, pixels, stride, clip, button, dpiScale, color);
+
+    private static void Draw(PointF[][] lines, Span<uint> pixels, int stride, Rectangle clip, Rectangle button, float dpiScale, uint color)
     {
         var left = button.X + ((button.Width - (Side * dpiScale)) / 2);
         var top = button.Y + ((button.Height - (Side * dpiScale)) / 2);
-        foreach (var line in Lines[command])
+        foreach (var line in lines)
         {
             var points = Array.ConvertAll(line, p => new PointF(left + (p.X * dpiScale), top + (p.Y * dpiScale)));
             Strokes.Draw(pixels, stride, clip, points, LineWidth * dpiScale, color);
         }
     }
+
+    private static PointF[] Box(float x, float y, float width, float height) =>
+        [new(x, y), new(x + width, y), new(x + width, y + height), new(x, y + height), new(x, y)];
 
     // Angles in degrees, clockwise from the right.
     private static PointF[] Arc(float x, float y, float radius, float from, float to)

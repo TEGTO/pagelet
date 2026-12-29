@@ -25,7 +25,11 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 
 - Every MuPDF call sits inside `fz_try` in the C wrapper and returns a status. An error outside `fz_try` exits the process; one crossing C# frames corrupts it.
 - One thread at a time per `PdfDocument`: `DocumentWorker` owns it. The UI only calls `Want` (tiles, most important first) and `Collect`, and never waits.
-- `Viewer/`: `PageLayout`, `Viewport`, `TileGrid`, `TileCache` are plain logic without Win32; `MainWindow` routes messages; `DocumentView` is one document and becomes a tab in M4.
+- `Viewer/`: `PageLayout`, `Viewport`, `TileGrid`, `TileCache`, `RowList` are plain logic without Win32; `MainWindow` routes messages (`.Tabs.cs`: tabs, reloading, passwords; `.Frame.cs`: title bar, full screen); `DocumentView` is one document, shown as a tab.
+- All tabs share one `TileCache`; `TileKey.Document` tells them apart. Call `DocumentView.Rest` when a document goes out of sight, so its worker drops decoded pictures.
+- `TitleBar`, `TopBar`, `Sidebar` compute their layout from sizes alone, for drawing and hit-testing alike. The window has no Windows title bar: `HitTest` tells Windows which part is which.
+- A changed file (`FileWatch`) opens in a second `DocumentView` that replaces the old one once it is readable.
+- `App/SingleInstance`: a second copy hands its paths to the first and exits. `PAGELET_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it.
 - `Selection/`, `Search/`, `Navigation/`: `PageText` (letters and boxes of a page), `TextMatcher`, `SearchResults`, `History` are plain logic; `TextLayer` ties them to one document. `PagePointer` decides between selecting and moving the page.
 - The worker serves requests (`Want`) first; long jobs (copy, measure, search) are iterators that run one small step at a time in between and repeat a step that was interrupted.
 - Only addresses that pass `PageLink.IsSafe` may reach `Shell.OpenInBrowser`. Tests must not open a browser or touch the user's clipboard: `MainWindow` gets both as `WindowActions`.
