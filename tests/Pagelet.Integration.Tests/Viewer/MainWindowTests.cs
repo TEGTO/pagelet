@@ -83,10 +83,13 @@ public sealed partial class MainWindowTests
         _asked.Clear();
         _changes = new ChangeStore(ChangesPath);
         _answer = SaveChoice.Cancel;
-        _window = new MainWindow(Settings, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
-            (_, question, _) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes, s => _session = s, k => PressedKeys[k] != 0));
+        _window = NewWindow(Settings);
         _ = SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
+
+    private MainWindow NewWindow(AppSettings settings) =>
+        new(settings, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
+            (_, question, _) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, PickFromMenu, _changes, s => _session = s, k => PressedKeys[k] != 0));
 
     [TearDown]
     public void TearDown()
@@ -127,6 +130,47 @@ public sealed partial class MainWindowTests
         _ = SetWindowPos(_window.Handle, 0, 0, 0, 100, 100, 0x0016);
 
         Assert.That(_window.PageArea().Width, Is.GreaterThan(600));
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    public void Window_ClosedAndOpenedAgain_IsWhereItWas(bool isMaximized, bool isFullScreen)
+    {
+        _ = SetWindowPos(_window.Handle, 0, 90, 60, 900, 740, 0x0014);
+        _ = ShowWindow(_window.Handle, isMaximized ? 3 : 1);
+        if (isFullScreen)
+        {
+            Key(0x7A);
+        }
+
+        _window.Dispose();
+        _window = NewWindow(_saved!);
+        _window.Show();
+        var wasMaximized = IsZoomed(_window.Handle);
+        _ = ShowWindow(_window.Handle, 9);
+        _ = GetWindowRect(_window.Handle, out var place);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(wasMaximized, Is.EqualTo(isMaximized));
+            Assert.That((place.Left, place.Top, place.Right, place.Bottom), Is.EqualTo((90, 60, 990, 800)));
+        }
+    }
+
+    [Test]
+    public void Window_WasOnAScreenThatIsGone_IsOnOneThatIsThere()
+    {
+        _window.Dispose();
+        _window = NewWindow(Settings with { Window = new WindowPlace(50_000, 50_000, 900, 740, IsMaximized: false) });
+        _ = GetWindowRect(_window.Handle, out var place);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(place.Left, Is.LessThan(50_000));
+            Assert.That(place.Top, Is.LessThan(50_000));
+        }
     }
 
     [Test]
@@ -1402,6 +1446,18 @@ public sealed partial class MainWindowTests
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint window, int command);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out ClientRect rect);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

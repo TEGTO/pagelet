@@ -200,8 +200,9 @@ internal sealed partial class MainWindow
         old.Dispose();
     }
 
-    private void KeepTabs()
+    private void KeepSession()
     {
+        _actions.SaveSettings(_settings with { Window = Place });
         KeepStates(_tabs);
         _actions.KeepSession(_settings.RememberTabs ? new Session([.. _tabs.Select(t => t.Path)], Math.Max(0, ActiveTab)) : Session.Empty);
     }

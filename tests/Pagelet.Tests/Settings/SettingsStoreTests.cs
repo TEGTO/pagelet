@@ -22,7 +22,7 @@ public sealed class SettingsStoreTests
     [Test]
     public void Save_ChangedSettings_LoadReturnsThem()
     {
-        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true, ThemeBefore = Theme.Light, ShowSidebar = true, SidebarPanel = SidebarPanel.Thumbnails, SidebarWidth = 300.5f };
+        var settings = new AppSettings { Theme = Theme.Dark, DarkPages = true, ThemeBefore = Theme.Light, ShowSidebar = true, SidebarPanel = SidebarPanel.Thumbnails, SidebarWidth = 300.5f, Window = new WindowPlace(-1200, 40, 900, 700, IsMaximized: true) };
 
         SettingsStore.Save(_path, settings);
 
@@ -70,6 +70,9 @@ public sealed class SettingsStoreTests
     [TestCase("[]")]
     [TestCase("""{ "Theme": "Pink", "DarkPages": 3, "Newer": 1 }""")]
     [TestCase("""{ "Theme": "7" }""")]
+    [TestCase("""{ "Window": 3 }""")]
+    [TestCase("""{ "Window": { "X": 1, "Y": 1, "Width": 0, "Height": 700 } }""")]
+    [TestCase("""{ "Window": { "X": 1e300, "Y": 1, "Width": 900, "Height": 700 } }""")]
     public void Deserialize_WrongOrUnknownValues_KeepsDefaults(string text) =>
         Assert.That(SettingsStore.Deserialize(text), Is.EqualTo(new AppSettings()));
 }

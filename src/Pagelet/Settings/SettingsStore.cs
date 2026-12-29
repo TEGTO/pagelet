@@ -38,6 +38,17 @@ internal static class SettingsStore
         }
 
         json.WriteEndObject();
+        if (settings.Window is { } window)
+        {
+            json.WriteStartObject(nameof(AppSettings.Window));
+            json.WriteNumber(nameof(WindowPlace.X), window.X);
+            json.WriteNumber(nameof(WindowPlace.Y), window.Y);
+            json.WriteNumber(nameof(WindowPlace.Width), window.Width);
+            json.WriteNumber(nameof(WindowPlace.Height), window.Height);
+            json.WriteBoolean(nameof(WindowPlace.IsMaximized), window.IsMaximized);
+            json.WriteEndObject();
+        }
+
         json.WriteEndObject();
     });
 
@@ -71,7 +82,22 @@ internal static class SettingsStore
             WriteIntoPdf = JsonFile.Flag(json, nameof(AppSettings.WriteIntoPdf)) ?? defaults.WriteIntoPdf,
             ShowAnnotateBar = JsonFile.Flag(json, nameof(AppSettings.ShowAnnotateBar)) ?? defaults.ShowAnnotateBar,
             Tools = ReadTools(json),
+            Window = ReadWindow(json),
         };
+    }
+
+    private static WindowPlace? ReadWindow(JsonElement json)
+    {
+        if (!json.TryGetProperty(nameof(AppSettings.Window), out var saved) || saved.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return Pixels(nameof(WindowPlace.X)) is { } x && Pixels(nameof(WindowPlace.Y)) is { } y && Pixels(nameof(WindowPlace.Width)) is > 0 and var width && Pixels(nameof(WindowPlace.Height)) is > 0 and var height
+            ? new WindowPlace(x, y, width, height, JsonFile.Flag(saved, nameof(WindowPlace.IsMaximized)) ?? false)
+            : null;
+
+        int? Pixels(string name) => JsonFile.Number(saved, name) is >= -100_000 and <= 100_000 and var number ? (int)number : null;
     }
 
     private static ToolStyles ReadTools(JsonElement json)

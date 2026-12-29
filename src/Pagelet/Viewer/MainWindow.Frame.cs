@@ -1,3 +1,4 @@
+using Pagelet.Settings;
 using System.Drawing;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -22,6 +23,18 @@ internal sealed unsafe partial class MainWindow
     private bool _isMouseInFrame;
 
     private bool IsMaximized => PInvoke.IsZoomed(Handle);
+
+    // In full screen the one it returns to.
+    private WindowPlace Place
+    {
+        get
+        {
+            var placement = _isFullScreen ? _placementBefore : Placement();
+            var normal = placement.rcNormalPosition;
+            var isMaximized = placement.showCmd == SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED || (placement.showCmd == SHOW_WINDOW_CMD.SW_SHOWMINIMIZED && placement.flags.HasFlag(WINDOWPLACEMENT_FLAGS.WPF_RESTORETOMAXIMIZED));
+            return new WindowPlace(normal.left, normal.top, normal.Width, normal.Height, isMaximized);
+        }
+    }
 
     public void BringToFront()
     {
@@ -165,11 +178,7 @@ internal sealed unsafe partial class MainWindow
         if (_isFullScreen)
         {
             _styleBefore = (WINDOW_STYLE)PInvoke.GetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
-            _placementBefore.length = (uint)sizeof(WINDOWPLACEMENT);
-            fixed (WINDOWPLACEMENT* placement = &_placementBefore)
-            {
-                _ = PInvoke.GetWindowPlacement(Handle, placement);
-            }
+            _placementBefore = Placement();
 
             var screen = Monitor().rcMonitor;
             _ = PInvoke.SetWindowLongPtr(Handle, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)(_styleBefore & ~WINDOW_STYLE.WS_OVERLAPPEDWINDOW));
@@ -187,6 +196,27 @@ internal sealed unsafe partial class MainWindow
         }
 
         Resize();
+    }
+
+    private WINDOWPLACEMENT Placement()
+    {
+        var placement = new WINDOWPLACEMENT { length = (uint)sizeof(WINDOWPLACEMENT) };
+        _ = PInvoke.GetWindowPlacement(Handle, &placement);
+        return placement;
+    }
+
+    // Windows itself brings back a place that is no longer on any screen.
+    private void RestorePlace(WindowPlace place)
+    {
+        var placement = new WINDOWPLACEMENT
+        {
+            length = (uint)sizeof(WINDOWPLACEMENT),
+            showCmd = SHOW_WINDOW_CMD.SW_HIDE,
+            rcNormalPosition = new RECT(place.X, place.Y, place.X + place.Width, place.Y + place.Height),
+        };
+        // Twice, because arriving on a screen with another scale changes the size.
+        _ = PInvoke.SetWindowPlacement(Handle, &placement);
+        _ = PInvoke.SetWindowPlacement(Handle, &placement);
     }
 
     private MONITORINFO Monitor()

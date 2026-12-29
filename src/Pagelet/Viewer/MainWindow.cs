@@ -103,6 +103,11 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _ = PInvoke.SetWindowText(Handle, "Pagelet");
         PInvoke.DragAcceptFiles(Handle, true);
         FitToMonitor();
+        if (settings.Window is { } place)
+        {
+            RestorePlace(place);
+        }
+
         ApplyTheme();
     }
 
@@ -132,7 +137,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         .. HasSidebar ? Viewer.Sidebar.Items(SidebarArea, _dpiScale) : [],
     ];
 
-    public void Show() => PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_SHOWNORMAL);
+    public void Show() => PInvoke.ShowWindow(Handle, _settings.Window is { IsMaximized: true } ? SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED : SHOW_WINDOW_CMD.SW_SHOWNORMAL);
 
     public void Dispose()
     {
@@ -223,10 +228,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
         PInvoke.WM_CLOSE when !CanCloseWindow() => 0,
         // Windows then says that Pagelet holds it up, and the question is there when the user looks.
         PInvoke.WM_QUERYENDSESSION when _tabs.Exists(t => t.Annotations.HasChanges) => Done(() => Run(ViewCommand.CloseWindow)),
-        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(KeepTabs), // Windows ends the process without closing the window
+        PInvoke.WM_ENDSESSION when wParam.Value != 0 => Done(KeepSession), // Windows ends the process without closing the window
         PInvoke.WM_DESTROY => Done(() =>
         {
-            KeepTabs();
+            KeepSession();
             PInvoke.PostQuitMessage(0);
         }),
         _ => null,
