@@ -108,7 +108,9 @@ function Get-Tree([int]$Id, [datetime]$Launched) {
 function Get-Median($Values) { ($Values | Sort-Object)[[int][Math]::Floor($Values.Count / 2)] }
 
 function Measure-Open($Reader, [string]$Path) {
-    Remove-Item "$env:PAGELET_HOME\documents.json" -ErrorAction SilentlyContinue # or the PDF opens where the last run left it
+    # Or the PDF opens where the last run left it, and with the tabs of earlier runs.
+    Remove-Item "$env:PAGELET_HOME\documents.json", "$env:PAGELET_HOME\session.json" -ErrorAction SilentlyContinue
+    Set-Content "$sumatraData\SumatraPDF-settings.txt" "RestoreSession = false`nRememberOpenedFiles = false`nCheckForUpdates = false"
     $launched = Get-Date
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process $Reader.Exe -ArgumentList ($Reader.Arguments -f $Path) -PassThru
