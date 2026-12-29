@@ -11,6 +11,9 @@ internal static class AppPaths
 
     public static string RecentDocumentsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "documents.json");
 
+    // Changes that are not written into their PDF.
+    public static string ChangesDirectory { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "changes");
+
     // Shared by every copy that should hand its files to the same window.
     public static string InstanceName { get; } = "Pagelet.Instance" + Home?.Replace('\\', '/');
 

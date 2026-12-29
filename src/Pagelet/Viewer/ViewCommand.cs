@@ -37,7 +37,11 @@ internal enum ViewCommand
     ToggleSidebar,
     ShowContents,
     ShowThumbnails,
+    ShowBookmarks,
     ShowNotes,
+    ToggleBookmark,
+    RenameBookmark,
+    SaveCopy,
     Annotate,
     Highlight,
     Underline,
@@ -67,6 +71,17 @@ internal enum ViewCommand
     Maximize,
     Restore,
     CloseWindow,
+    Options,
+    WindowsTheme,
+    DarkTheme,
+    LightTheme,
+    OpenAtFitWidth,
+    OpenAtFitPage,
+    OpenAtActualSize,
+    KeepInPdf,
+    KeepOutsidePdf,
+    ShowLicence,
+    ShowSource,
 }
 
 internal static class KeyMap
@@ -132,6 +147,9 @@ internal static class KeyMap
         [Ctrl | 'Y'] = ViewCommand.Redo,
         [Ctrl | Shift | 'Z'] = ViewCommand.Redo,
         [Ctrl | 'S'] = ViewCommand.Save,
+        [Ctrl | Shift | 'S'] = ViewCommand.SaveCopy,
+        [Ctrl | 'B'] = ViewCommand.ToggleBookmark,
+        [Ctrl | 0xBC] = ViewCommand.Options,
     };
 
     public static ViewCommand? Find(int virtualKey, bool ctrl, bool shift, bool alt = false)

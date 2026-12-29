@@ -9,16 +9,27 @@ internal enum Theme
     Light,
 }
 
+internal enum DefaultZoom
+{
+    FitWidth,
+    FitPage,
+    ActualSize,
+}
+
 internal enum SidebarPanel
 {
     Contents,
     Thumbnails,
+    Bookmarks,
     Notes,
 }
 
 internal sealed record AppSettings
 {
     public Theme Theme { get; init; } = Theme.Windows;
+
+    // For a PDF that was not open before.
+    public DefaultZoom DefaultZoom { get; init; } = DefaultZoom.FitWidth;
 
     public bool DarkPages { get; init; }
 
@@ -28,6 +39,9 @@ internal sealed record AppSettings
 
     // At 96 dpi.
     public float SidebarWidth { get; init; } = 240;
+
+    // Otherwise annotations and bookmarks are kept in app data and no PDF is ever written to.
+    public bool WriteIntoPdf { get; init; } = true;
 
     public bool ShowAnnotateBar { get; init; }
 

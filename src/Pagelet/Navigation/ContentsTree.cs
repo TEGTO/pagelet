@@ -29,18 +29,22 @@ internal sealed class ContentsTree
     }
 
     // The row of the section a point of the document belongs to, or of the closed parent hiding it.
-    public int? RowAt(int page, float y)
+    public int? RowAt(int page, float y) => IndexAt(_entries, page, y) is >= 0 and var current ? _rows.FindLastIndex(r => r <= current) : null;
+
+    public static ContentsEntry? SectionAt(ContentsEntry[] entries, int page, float y) => entries.ElementAtOrDefault(IndexAt(entries, page, y));
+
+    private static int IndexAt(ContentsEntry[] entries, int page, float y)
     {
         var current = -1;
-        for (var i = 0; i < _entries.Length; i++)
+        for (var i = 0; i < entries.Length; i++)
         {
-            if (_entries[i].Page >= 0 && IsReached(_entries[i]) && (current < 0 || !IsBefore(_entries[i], _entries[current])))
+            if (entries[i].Page >= 0 && IsReached(entries[i]) && (current < 0 || !IsBefore(entries[i], entries[current])))
             {
                 current = i;
             }
         }
 
-        return current < 0 ? null : _rows.FindLastIndex(r => r <= current);
+        return current;
 
         // A point, because targets arrive rounded.
         bool IsReached(ContentsEntry entry) => entry.Page < page || (entry.Page == page && entry.Target.Y <= y + 1);

@@ -46,10 +46,26 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     public bool HasPageLabels => _traits.HasFlag(DocumentTraits.HasLabels);
 
-    public static PdfDocument Open(string path, string? password = null)
+    // Somebody vouched for the content with a signature.
+    public bool IsSigned
+    {
+        get
+        {
+            Check(MuPdf.IsSigned(_handle, out var isSigned));
+            return isSigned != 0;
+        }
+    }
+
+    // The changes are those ReadChanges returned for the same content.
+    public static PdfDocument Open(string path, string? password = null, ReadOnlySpan<byte> changes = default)
     {
         var stamp = FileStamp.Of(path);
-        Check(MuPdf.Open(path, password, out var handle));
+        MuPdfHandle handle;
+        fixed (byte* start = changes)
+        {
+            Check(MuPdf.Open(path, password, start, (nuint)changes.Length, out handle));
+        }
+
         try
         {
             return new PdfDocument(path, stamp, handle);
@@ -263,8 +279,33 @@ internal sealed unsafe class PdfDocument : IDisposable
 
     public void AddBookmark(string title, int page, float y) => Check(MuPdf.AddBookmark(_handle, BookmarkGroup, title, page, y));
 
-    // The file must be a byte-for-byte copy of the one this document was opened from.
-    public void AppendChangesTo(string copyPath) => Check(MuPdf.AppendChanges(_handle, copyPath));
+    // Last added last.
+    public Bookmark[] ReadBookmarks() =>
+        [.. ReadText((buffer, capacity, out needed) => MuPdf.Bookmarks(_handle, BookmarkGroup, buffer, capacity, out needed))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(ParseBookmark)];
+
+    private static Bookmark ParseBookmark(string line)
+    {
+        var fields = line.Split(' ', 4);
+        return new Bookmark(int.Parse(fields[0], CultureInfo.InvariantCulture), fields[3], int.Parse(fields[1], CultureInfo.InvariantCulture), float.Parse(fields[2], CultureInfo.InvariantCulture));
+    }
+
+    public void RenameBookmark(int id, string title) => Check(MuPdf.RenameBookmark(_handle, BookmarkGroup, id, title));
+
+    public void DeleteBookmark(int id) => Check(MuPdf.DeleteBookmark(_handle, BookmarkGroup, id));
+
+    // What belongs after the original bytes to have all changes, including those the document was opened with.
+    // Only for a document that can be saved incrementally.
+    public byte[] ReadChanges()
+    {
+        Check(MuPdf.Changes(_handle, out var changes, out var size));
+        return new Span<byte>(changes, (int)size).ToArray();
+    }
+
+    // The bytes the document was opened from, even if the file is gone.
+    public void WriteOriginal(string path) => Check(MuPdf.WriteOriginal(_handle, path));
+
+    public void Rewrite(string path) => Check(MuPdf.Rewrite(_handle, path));
 
     public void Dispose() => _handle.Dispose();
 

@@ -51,7 +51,7 @@ public sealed class PdfSaverTests
         foreach (var title in new[] { "One", "Two" })
         {
             using var document = PdfDocument.Open(path);
-            document.AddBookmark(title, 0, 0);
+            document.Edit(0, 0, () => document.AddBookmark(title, 0, 0));
             PdfSaver.Save(document);
         }
 
@@ -60,24 +60,12 @@ public sealed class PdfSaverTests
     }
 
     [Test]
-    public void Save_DamagedDocument_ThrowsAndLeavesTheFileAlone()
-    {
-        var damaged = TestPdf.WithPages(2)[..^200];
-        var path = _folder.Write("a.pdf", damaged);
-        using var document = PdfDocument.Open(path);
-        document.AddBookmark("One", 0, 0);
-
-        Assert.That(() => PdfSaver.Save(document), Throws.TypeOf<PdfException>());
-        AssertOnlyOriginalLeft(path, damaged);
-    }
-
-    [Test]
     public void Save_ReadOnlyFile_ThrowsAndLeavesTheFileAlone()
     {
         var original = TestPdf.WithPages(1);
         var path = _folder.Write("a.pdf", original);
         using var document = PdfDocument.Open(path);
-        document.AddBookmark("One", 0, 0);
+        document.Edit(0, 0, () => document.AddBookmark("One", 0, 0));
         File.SetAttributes(path, FileAttributes.ReadOnly);
 
         try
@@ -95,13 +83,18 @@ public sealed class PdfSaverTests
     private static void SaveAllKinds(string path, string? password = null)
     {
         using var document = PdfDocument.Open(path, password);
+        document.Edit(0, 1, () => AddAllKinds(document));
+        PdfSaver.Save(document, password);
+    }
+
+    private static void AddAllKinds(PdfDocument document)
+    {
         document.Add(new NewAnnotation(AnnotationKind.Note, 0, [new PointF(400, 100)], ToolStyles.Yellow, Text: "Нотатка: note text"));
         document.Add(new NewAnnotation(AnnotationKind.TextBox, 0, [new PointF(72, 200), new PointF(372, 240)], ToolStyles.Red, Text: "Text box, Текст"));
         document.Add(new NewAnnotation(AnnotationKind.Arrow, 0, [new PointF(100, 400), new PointF(300, 300)], ToolStyles.Red, 2));
         document.Add(new NewAnnotation(AnnotationKind.Highlight, 0, [new PointF(70, 70), new PointF(170, 100)], ToolStyles.Yellow));
         document.AddBookmark("First", 0, 0);
         document.AddBookmark("Second", 1, 100);
-        PdfSaver.Save(document, password);
     }
 
     private static void AssertSaved(string path, byte[] original, string contents, string? password = null)

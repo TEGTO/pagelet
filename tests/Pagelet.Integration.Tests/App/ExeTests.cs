@@ -27,6 +27,18 @@ public sealed class ExeTests
     }
 
     [Test]
+    public async Task Run_InstallerHook_EndsAtOnceWithoutAWindow()
+    {
+        using var app = Start("--veloapp-obsolete", "1.0.0");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await ExitCodeAsync(app), Is.Zero);
+            Assert.That(Directory.EnumerateFileSystemEntries(_folder.Path), Is.Empty);
+        }
+    }
+
+    [Test]
     public async Task Run_SecondCopy_LeavesItsFileToTheFirstAndEnds()
     {
         using var first = Start(_folder.Write("a.pdf", TestPdf.WithPages(1)));

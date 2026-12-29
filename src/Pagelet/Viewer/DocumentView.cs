@@ -12,6 +12,8 @@ namespace Pagelet.Viewer;
 // One open document: its worker, scroll position and rendered tiles.
 internal sealed class DocumentView : IDisposable
 {
+    private const int MaxTitle = 60;
+
     private static int _count;
 
     private readonly int _id = Interlocked.Increment(ref _count);
@@ -22,6 +24,7 @@ internal sealed class DocumentView : IDisposable
     private readonly Dictionary<int, int> _editions = [];
     private string[] _labels = [];
     private bool _contentsWanted;
+    private bool _hasConsent;
     // Where to start, and where that led: page sizes are guesses at first, so it is done again once they are known.
     private DocumentState? _start;
     private Place _startedAt;
@@ -45,6 +48,14 @@ internal sealed class DocumentView : IDisposable
     public string? Notice { get; set; }
 
     public bool IsSaving { get; private set; }
+
+    // Set while a save waits for the reader to agree.
+    public SaveRisk? Risk { get; private set; }
+
+    // By their place in the document.
+    public IReadOnlyList<Bookmark> Bookmarks { get; private set; } = [];
+
+    public RowList BookmarkRows { get; } = new();
 
     public void DropNotice() => Notice = null;
 
@@ -128,11 +139,56 @@ internal sealed class DocumentView : IDisposable
 
     public void Save()
     {
-        if (Annotations.HasChanges && !IsSaving)
+        if (Annotations.CanSave && !IsSaving)
         {
             IsSaving = true;
-            _worker.Save();
+            _worker.Save(_hasConsent);
         }
+        else if (!IsSaving && Annotations.CanUndo)
+        {
+            Notice = "Your changes are kept on this computer, outside the PDF. Ctrl+Shift+S saves a copy with them.";
+        }
+    }
+
+    // The window keeps working behind the question, and must not ask it again.
+    public SaveRisk? TakeRisk()
+    {
+        var risk = Risk;
+        Risk = null;
+        return risk;
+    }
+
+    // The answer to that. Asked only once for each document.
+    public void AnswerRisk(bool isAccepted)
+    {
+        IsSaving = false;
+        if (isAccepted)
+        {
+            _hasConsent = true;
+            Save();
+        }
+    }
+
+    // After the reader chose the other place for changes.
+    public void MoveChanges() => _worker.MoveChanges();
+
+    public void SaveCopy(string path) => _worker.SaveCopy(path);
+
+    // Marks what is selected, or else the top of the page on screen.
+    public void ToggleBookmark()
+    {
+        if (Text.Selection is { IsEmpty: false } selection && Text.IsRead(selection.Start.Page))
+        {
+            var (page, text, span) = (selection.Start.Page, Text.TextOf(selection.Start.Page), selection.On(selection.Start.Page));
+            var title = string.Join(' ', text.Copy(span).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            var top = text.Boxes(span).FirstOrDefault().Top;
+            Annotations.ToggleBookmark(page, top, title.Length > MaxTitle ? title[..MaxTitle].TrimEnd() + "\u2026" : title);
+            return;
+        }
+
+        var (first, at) = Viewport.ToPage(new Point(0, Viewport.Layout.Margin));
+        var current = Viewport.CurrentPage;
+        Annotations.ToggleBookmark(current, current == first && Viewport.Rotation == 0 ? Math.Max(0, at.Y) : 0, null);
     }
 
     // Nobody looks at the document for now: only its tiles stay, as long as the cache has room.
@@ -218,9 +274,21 @@ internal sealed class DocumentView : IDisposable
                     Notice = ended.Error;
                     if (ended.Error == null)
                     {
-                        Annotations.ApplySave();
+                        Annotations.ApplySave(ended.IsKept);
                     }
 
+                    break;
+                case SaveNeedsConsent needed:
+                    Risk = needed.Risk;
+                    break;
+                case KeptChangesFound:
+                    Annotations.ApplyKept();
+                    break;
+                case Noticed noticed:
+                    Notice = noticed.Text;
+                    break;
+                case BookmarksRead read:
+                    SetBookmarks(read.Bookmarks);
                     break;
                 case AnnotationsRead read:
                     Annotations.Set(read.Page, read.Annotations);
@@ -302,9 +370,12 @@ internal sealed class DocumentView : IDisposable
 
     private int EditionOf(int page) => _editions.GetValueOrDefault(page);
 
+    private void SetBookmarks(Bookmark[] bookmarks) => Bookmarks = [.. bookmarks.Where(b => b.Page >= 0 && !Viewport.IsEmpty && b.Page < Viewport.Layout.PageCount).OrderBy(b => b.Page).ThenBy(b => b.Y)];
+
     private void ShowEdited(PagesEdited edited)
     {
         Annotations.Apply(edited);
+        SetBookmarks(edited.Bookmarks);
         foreach (var page in edited.Pages)
         {
             _editions[page.Page] = EditionOf(page.Page) + 1;
@@ -382,6 +453,24 @@ internal sealed class DocumentView : IDisposable
             var place = image.Bounds;
             place.Offset(target.Location);
             frame.DrawImage(image.Pixels(), image.Bounds.Size, place, area);
+        }
+
+        if (Bookmarks.Any(b => b.Page == page))
+        {
+            DrawRibbon(frame, area, target, palette.Accent, text.LineHeight);
+        }
+    }
+
+    // Hangs from the top edge near the right corner, with a notch at its end.
+    private static void DrawRibbon(DibSurface frame, Rectangle area, Rectangle page, uint color, int width)
+    {
+        width = Math.Min(width, page.Width / 4) & ~1;
+        var (left, notch) = (page.Right - (2 * width), width / 2);
+        frame.Fill(Rectangle.Intersect(new Rectangle(left, page.Top, width, width), area), color);
+        for (var i = 0; i < notch; i++)
+        {
+            frame.Fill(Rectangle.Intersect(new Rectangle(left, page.Top + width + i, notch - i, 1), area), color);
+            frame.Fill(Rectangle.Intersect(new Rectangle(left + notch + i, page.Top + width + i, notch - i, 1), area), color);
         }
     }
 

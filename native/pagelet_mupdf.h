@@ -31,7 +31,8 @@ typedef struct pgl_document pgl_document;
 
 // A document and its MuPDF context. One thread at a time may use it; different documents are independent.
 // Strings are UTF-8. Page coordinates are points from the top left of the unrotated page.
-PGL_API pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **document);
+// The changes are those of pgl_changes for the same content, or none.
+PGL_API pgl_status pgl_open(const wchar_t *path, const char *password, const unsigned char *changes, size_t changes_size, pgl_document **document);
 PGL_API void pgl_close(pgl_document *document);
 PGL_API const char *pgl_last_error(void);
 
@@ -112,11 +113,22 @@ PGL_API pgl_status pgl_undo(pgl_document *document, int redo, int *first_page, i
 
 // Adds an entry under the top-level group in the contents tree, creating the group at the end if it is missing.
 PGL_API pgl_status pgl_add_bookmark(pgl_document *document, const char *group, const char *title, int page, float y);
+// One line per entry of the group: "id page y title". The page is -1 when it leads to none.
+PGL_API pgl_status pgl_bookmarks(pgl_document *document, const char *group, char *buffer, size_t capacity, size_t *needed);
+PGL_API pgl_status pgl_rename_bookmark(pgl_document *document, const char *group, int id, const char *title);
+// The last one takes the group with it.
+PGL_API pgl_status pgl_delete_bookmark(pgl_document *document, const char *group, int id);
 // One line per entry, parents before their children: "level open page x y title". The page is -1 when it leads to none.
 PGL_API pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, size_t *needed);
 
 // Drops decoded pictures and parsed pages, which are read again when needed.
 PGL_API pgl_status pgl_free_pictures(pgl_document *document);
 
-// Appends the changes to a file that must already be a byte-for-byte copy of the opened one.
-PGL_API pgl_status pgl_append_changes(pgl_document *document, const char *copy_path);
+// Saving. The changes are a PDF update: bytes that follow the original file. They include those the document was opened with,
+// and none are new when there is nothing to undo. They stay valid until the next call. Not for a repaired document.
+PGL_API pgl_status pgl_changes(pgl_document *document, const unsigned char **changes, size_t *size);
+// The file as it was opened, also when it has been replaced or deleted since.
+PGL_API pgl_status pgl_write_original(pgl_document *document, const char *path);
+// Everything, written anew: the only way to save a repaired document.
+PGL_API pgl_status pgl_rewrite(pgl_document *document, const char *path);
+PGL_API pgl_status pgl_is_signed(pgl_document *document, int *is_signed);

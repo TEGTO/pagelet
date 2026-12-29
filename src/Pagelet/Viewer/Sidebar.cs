@@ -1,6 +1,7 @@
 using System.Drawing;
 using Pagelet.Annotations;
 using Pagelet.Native;
+using Pagelet.Navigation;
 using Pagelet.Settings;
 using Windows.Win32.Graphics.Gdi;
 
@@ -38,6 +39,7 @@ internal sealed class Sidebar
         var (rows, height) = panel switch
         {
             SidebarPanel.Contents => (view.Contents?.RowCount ?? 0, EntryHeight),
+            SidebarPanel.Bookmarks => (view.Bookmarks.Count, NoteHeight),
             SidebarPanel.Notes => (view.Annotations.All.Count, NoteHeight),
             _ => (view.Viewport.Layout.PageCount, PreviewHeight + LabelHeight + PreviewGap),
         };
@@ -47,6 +49,7 @@ internal sealed class Sidebar
     public RowList Rows => _panel switch
     {
         SidebarPanel.Contents => _view.ContentsRows,
+        SidebarPanel.Bookmarks => _view.BookmarkRows,
         SidebarPanel.Notes => _view.NoteRows,
         _ => _view.ThumbnailRows,
     };
@@ -59,8 +62,9 @@ internal sealed class Sidebar
     {
         int side = (int)(Button * dpiScale), gap = (int)(Gap * dpiScale);
         var first = new Rectangle(area.Left + gap, area.Top + gap, side, side);
-        return [new(ViewCommand.ShowContents, first, "Contents"), new(ViewCommand.ShowThumbnails, first with { X = first.Right + gap }, "Thumbnails"),
-            new(ViewCommand.ShowNotes, first with { X = first.Right + side + (2 * gap) }, "Notes")];
+        (ViewCommand Command, string Tip)[] items =
+            [(ViewCommand.ShowContents, "Contents"), (ViewCommand.ShowBookmarks, "Bookmarks"), (ViewCommand.ShowThumbnails, "Thumbnails"), (ViewCommand.ShowNotes, "Notes")];
+        return [.. items.Select((item, i) => new BarItem(item.Command, first with { X = first.X + (i * (side + gap)) }, item.Tip))];
     }
 
     public bool IsOnEdge(Point at) => at.Y >= _area.Top && Math.Abs(at.X - _area.Right) <= Scaled(EdgeReach);
@@ -88,6 +92,21 @@ internal sealed class Sidebar
             return;
         }
 
+        if (_panel == SidebarPanel.Bookmarks)
+        {
+            var bookmark = _view.Bookmarks[row];
+            if (CanEdit && BinOf(row).Contains(at))
+            {
+                _view.Annotations.Edit(bookmark.Page, d => d.DeleteBookmark(bookmark.Id));
+            }
+            else
+            {
+                _view.Jump(v => v.GoTo(bookmark.Page, new PointF(0, bookmark.Y)));
+            }
+
+            return;
+        }
+
         var contents = _view.Contents!;
         var entry = contents[row];
         if (contents.HasChildren(row) && (entry.Page < 0 || ChevronOf(row).Contains(at)))
@@ -99,6 +118,10 @@ internal sealed class Sidebar
             _view.Jump(v => v.GoTo(entry.Page, entry.Target));
         }
     }
+
+    // The bookmark whose pencil is there, and where to type its name.
+    public (Bookmark Bookmark, Rectangle Field)? RenameAt(Point at) =>
+        _panel == SidebarPanel.Bookmarks && CanEdit && RowAt(at) is { } row && PencilOf(row).Contains(at) ? (_view.Bookmarks[row], TitleOf(row, PencilOf(row).Left)) : null;
 
     private void ClickNote(Annotation note, bool onBin)
     {
@@ -122,6 +145,10 @@ internal sealed class Sidebar
         {
             _view.WantContents();
             DrawContents(frame, palette, hoveredRow, text);
+        }
+        else if (_panel == SidebarPanel.Bookmarks)
+        {
+            DrawBookmarks(frame, palette, hoveredRow, text);
         }
         else if (_panel == SidebarPanel.Notes)
         {
@@ -153,7 +180,13 @@ internal sealed class Sidebar
                 frame.Fill(bounds, palette.Hover);
             }
 
-            var isActive = command == panel switch { SidebarPanel.Contents => ViewCommand.ShowContents, SidebarPanel.Notes => ViewCommand.ShowNotes, _ => ViewCommand.ShowThumbnails };
+            var isActive = command == panel switch
+            {
+                SidebarPanel.Contents => ViewCommand.ShowContents,
+                SidebarPanel.Bookmarks => ViewCommand.ShowBookmarks,
+                SidebarPanel.Notes => ViewCommand.ShowNotes,
+                _ => ViewCommand.ShowThumbnails,
+            };
             Icons.Draw(command, frame.Pixels(), frame.Size.Width, area, bounds, dpiScale, isActive ? palette.Accent : palette.Icon);
         }
     }
@@ -164,7 +197,7 @@ internal sealed class Sidebar
         {
             if (_view.Contents != null)
             {
-                text.Draw(frame.Dc, "No contents in this PDF", ListArea with { Height = Math.Min(ListArea.Height, Scaled(2 * EntryHeight)) }, palette.Muted, DRAW_TEXT_FORMAT.DT_CENTER);
+                DrawEmpty(frame, palette, text, "No contents in this PDF");
             }
 
             return;
@@ -203,7 +236,7 @@ internal sealed class Sidebar
         {
             if (_view.Annotations.IsListed)
             {
-                text.Draw(frame.Dc, "No notes in this PDF", ListArea with { Height = Math.Min(ListArea.Height, Scaled(2 * EntryHeight)) }, palette.Muted, DRAW_TEXT_FORMAT.DT_CENTER);
+                DrawEmpty(frame, palette, text, "No notes in this PDF");
             }
 
             return;
@@ -212,29 +245,86 @@ internal sealed class Sidebar
         var selected = _view.Annotations.Selected;
         for (var (row, last) = Rows.Visible; row <= last; row++)
         {
-            var (note, bounds) = (notes[row], RowBounds(row));
-            if (row == hoveredRow || note == selected)
-            {
-                frame.Fill(Rectangle.Intersect(bounds, ListArea), palette.Hover);
-            }
-
-            frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + Scaled(8), bounds.Y + Scaled(8), Scaled(4), bounds.Height - Scaled(16)), ListArea), note.Color);
+            var note = notes[row];
+            DrawRow(frame, palette, row, row == hoveredRow || note == selected, note.Color);
             var title = note.Text.AsSpan().TrimStart();
             var line = title.IndexOf('\n') is >= 0 and var end ? title[..end] : title;
-            var room = Rectangle.FromLTRB(bounds.Left + Scaled(20), bounds.Top, bounds.Right - Scaled(NoteEnd), bounds.Bottom);
-            text.Draw(frame.Dc, line.IsEmpty ? note.Kind.Name() : line.ToString(), room, line.IsEmpty ? palette.Muted : palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            text.Draw(frame.Dc, line.IsEmpty ? note.Kind.Name() : line.ToString(), TitleOf(row, BinOf(row).Left), line.IsEmpty ? palette.Muted : palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
             if (row == hoveredRow && CanDelete(note))
             {
-                Icons.Draw(ViewCommand.Delete, frame.Pixels(), frame.Size.Width, ListArea, BinOf(row), _dpiScale * 0.85f, palette.Muted);
+                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row));
             }
             else
             {
-                text.Draw(frame.Dc, _view.LabelOf(note.Page), Rectangle.FromLTRB(room.Right, bounds.Top, bounds.Right - Scaled(ScrollReach + Gap), bounds.Bottom), palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
+                DrawPageLabel(frame, palette, text, row, note.Page);
             }
         }
     }
 
-    private bool CanDelete(Annotation note) => note.IsEditable && _view.Annotations.Obstacle == null;
+    private void DrawBookmarks(DibSurface frame, Palette palette, int? hoveredRow, TextPainter text)
+    {
+        if (_view.Bookmarks.Count == 0)
+        {
+            DrawEmpty(frame, palette, text, "Ctrl+B adds a bookmark");
+            return;
+        }
+
+        for (var (row, last) = Rows.Visible; row <= last; row++)
+        {
+            var bookmark = _view.Bookmarks[row];
+            var isHovered = row == hoveredRow && CanEdit;
+            DrawRow(frame, palette, row, row == hoveredRow, palette.Accent);
+            text.Draw(frame.Dc, bookmark.Title, TitleOf(row, (isHovered ? PencilOf(row) : BinOf(row)).Left), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            if (isHovered)
+            {
+                DrawButton(frame, palette, ViewCommand.RenameBookmark, PencilOf(row));
+                DrawButton(frame, palette, ViewCommand.Delete, BinOf(row));
+            }
+            else
+            {
+                DrawPageLabel(frame, palette, text, row, bookmark.Page);
+            }
+        }
+    }
+
+    private void DrawEmpty(DibSurface frame, Palette palette, TextPainter text, string message) =>
+        text.Draw(frame.Dc, message, ListArea with { Height = Math.Min(ListArea.Height, Scaled(2 * EntryHeight)) }, palette.Muted, DRAW_TEXT_FORMAT.DT_CENTER);
+
+    private void DrawRow(DibSurface frame, Palette palette, int row, bool isActive, uint color)
+    {
+        var bounds = RowBounds(row);
+        if (isActive)
+        {
+            frame.Fill(Rectangle.Intersect(bounds, ListArea), palette.Hover);
+        }
+
+        frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + Scaled(8), bounds.Y + Scaled(8), Scaled(4), bounds.Height - Scaled(16)), ListArea), color);
+    }
+
+    private void DrawButton(DibSurface frame, Palette palette, ViewCommand command, Rectangle bounds) =>
+        Icons.Draw(command, frame.Pixels(), frame.Size.Width, ListArea, bounds, _dpiScale * 0.85f, palette.Muted);
+
+    private void DrawPageLabel(DibSurface frame, Palette palette, TextPainter text, int row, int page)
+    {
+        var (bounds, left) = (RowBounds(row), BinOf(row).Left);
+        text.Draw(frame.Dc, _view.LabelOf(page), Rectangle.FromLTRB(left, bounds.Top, bounds.Right - Scaled(ScrollReach + Gap), bounds.Bottom), palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
+    }
+
+    private bool CanEdit => _view.Annotations.Obstacle == null;
+
+    private bool CanDelete(Annotation note) => note.IsEditable && CanEdit;
+
+    private Rectangle TitleOf(int row, int right)
+    {
+        var bounds = RowBounds(row);
+        return Rectangle.FromLTRB(bounds.Left + Scaled(20), bounds.Top, right, bounds.Bottom);
+    }
+
+    private Rectangle PencilOf(int row)
+    {
+        var bin = BinOf(row);
+        return bin with { X = bin.X - bin.Width };
+    }
 
     private Rectangle BinOf(int row)
     {

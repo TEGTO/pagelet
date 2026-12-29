@@ -29,16 +29,35 @@ internal sealed record TileFailed(TileKey Key, string Reason) : DocumentEvent;
 // What lies on a page. Whatever could not be read is empty.
 internal sealed record PageRead(int Page, PageText Text, PageLink[] Links, Annotation[] Annotations) : DocumentEvent;
 
-// Sent once, if annotations can't be saved into the file.
+// Sent once, if annotations could be saved nowhere.
 internal sealed record EditingForbidden(string Reason) : DocumentEvent;
 
-// Answers every edit that worked. No pages when there was nothing to undo.
-internal sealed record PagesEdited(PageRead[] Pages, bool CanUndo, bool CanRedo, bool IsUndo) : DocumentEvent;
+// Answers every edit that worked. No pages when there was nothing to undo. IsKept: the changes are already stored outside the PDF.
+internal sealed record PagesEdited(PageRead[] Pages, Bookmark[] Bookmarks, bool CanUndo, bool CanRedo, bool IsUndo, bool IsKept) : DocumentEvent;
+
+internal sealed record BookmarksRead(Bookmark[] Bookmarks) : DocumentEvent;
+
+// Changes kept outside the PDF are shown, and may now be saved into it.
+internal sealed record KeptChangesFound : DocumentEvent;
+
+// Something the reader should know, in one line.
+internal sealed record Noticed(string Text) : DocumentEvent;
 
 internal sealed record EditFailed(string Reason) : DocumentEvent;
 
-// The error is null if the file now holds all changes.
-internal sealed record SaveEnded(string? Error) : DocumentEvent;
+// The error is null if the file now holds all changes, or the store outside it when they are kept there.
+internal sealed record SaveEnded(string? Error, bool IsKept) : DocumentEvent;
+
+internal enum SaveRisk
+{
+    // Other readers may report that a signed document was changed.
+    Signed,
+    // A damaged file can only be written anew.
+    Damaged,
+}
+
+// Nothing was saved. The reader has to agree first.
+internal sealed record SaveNeedsConsent(SaveRisk Risk) : DocumentEvent;
 
 // Only sent for pages that have some.
 internal sealed record AnnotationsRead(int Page, Annotation[] Annotations) : DocumentEvent;

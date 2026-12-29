@@ -9,19 +9,22 @@ internal enum SaveChoice
 {
     Cancel,
     Save,
-    Discard,
+    Other,
 }
+
+// Save and Other are the texts of the first two buttons; the third is Cancel.
+internal sealed record SaveQuestion(string Title, string Detail, string Save, string Other);
 
 internal static unsafe class SaveDialog
 {
-    public static SaveChoice Ask(HWND owner, string fileName)
+    public static SaveChoice Ask(HWND owner, SaveQuestion question)
     {
-        fixed (char* title = "Pagelet", question = $"Save the changes to {fileName}?", detail = "Your annotations are lost if you don't save them.", save = "&Save", discard = "&Don't save")
+        fixed (char* title = "Pagelet", main = question.Title, detail = question.Detail, save = question.Save, other = question.Other)
         {
             var buttons = stackalloc TASKDIALOG_BUTTON[]
             {
                 new() { nButtonID = (int)MESSAGEBOX_RESULT.IDYES, pszButtonText = save },
-                new() { nButtonID = (int)MESSAGEBOX_RESULT.IDNO, pszButtonText = discard },
+                new() { nButtonID = (int)MESSAGEBOX_RESULT.IDNO, pszButtonText = other },
             };
             var dialog = new TASKDIALOGCONFIG
             {
@@ -30,7 +33,7 @@ internal static unsafe class SaveDialog
                 dwFlags = TASKDIALOG_FLAGS.TDF_ALLOW_DIALOG_CANCELLATION | TASKDIALOG_FLAGS.TDF_POSITION_RELATIVE_TO_WINDOW,
                 dwCommonButtons = TASKDIALOG_COMMON_BUTTON_FLAGS.TDCBF_CANCEL_BUTTON,
                 pszWindowTitle = title,
-                pszMainInstruction = question,
+                pszMainInstruction = main,
                 pszContent = detail,
                 cButtons = 2,
                 pButtons = buttons,
@@ -41,7 +44,7 @@ internal static unsafe class SaveDialog
             return (MESSAGEBOX_RESULT)pressed switch
             {
                 MESSAGEBOX_RESULT.IDYES => SaveChoice.Save,
-                MESSAGEBOX_RESULT.IDNO => SaveChoice.Discard,
+                MESSAGEBOX_RESULT.IDNO => SaveChoice.Other,
                 _ => SaveChoice.Cancel,
             };
         }

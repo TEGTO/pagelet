@@ -38,18 +38,24 @@ public sealed class Samples
         File.Copy(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256-no-password.pdf"), encrypted, overwrite: true);
         Annotate(encrypted);
 
-        Assert.That(Directory.GetFiles(folder, "*.pdf"), Has.Length.EqualTo(10));
+        var signed = Path.Combine(folder, "signed.pdf");
+        File.WriteAllBytes(signed, TestPdf.WithSignature(isSigned: true));
+
+        Assert.That(Directory.GetFiles(folder, "*.pdf"), Has.Length.EqualTo(11));
     }
 
     private static void Annotate(string path)
     {
         using var document = PdfDocument.Open(path);
-        document.Add(new NewAnnotation(AnnotationKind.Note, 0, [new PointF(420, 60)], ToolStyles.Yellow, Text: "Note from Pagelet, Нотатка"));
-        document.Add(new NewAnnotation(AnnotationKind.TextBox, 0, [new PointF(72, 200), new PointF(372, 240)], ToolStyles.Red, Text: "Text box from Pagelet, Текст"));
-        document.Add(new NewAnnotation(AnnotationKind.Arrow, 0, [new PointF(100, 400), new PointF(300, 300)], ToolStyles.Red, 2));
-        document.Add(new NewAnnotation(AnnotationKind.Highlight, 0, [new PointF(70, 70), new PointF(170, 100)], ToolStyles.Yellow));
-        document.AddBookmark("First page", 0, 0);
-        document.AddBookmark("Second page", 1, 100);
+        document.Edit(0, 1, () =>
+        {
+            document.Add(new NewAnnotation(AnnotationKind.Note, 0, [new PointF(420, 60)], ToolStyles.Yellow, Text: "Note from Pagelet, Нотатка"));
+            document.Add(new NewAnnotation(AnnotationKind.TextBox, 0, [new PointF(72, 200), new PointF(372, 240)], ToolStyles.Red, Text: "Text box from Pagelet, Текст"));
+            document.Add(new NewAnnotation(AnnotationKind.Arrow, 0, [new PointF(100, 400), new PointF(300, 300)], ToolStyles.Red, 2));
+            document.Add(new NewAnnotation(AnnotationKind.Highlight, 0, [new PointF(70, 70), new PointF(170, 100)], ToolStyles.Yellow));
+            document.AddBookmark("First page", 0, 0);
+            document.AddBookmark("Second page", 1, 100);
+        });
         PdfSaver.Save(document);
     }
 }

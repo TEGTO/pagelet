@@ -38,10 +38,14 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
-        var view = NewView(path, worker ?? new DocumentWorker(path));
+        var view = NewView(path, worker ?? new DocumentWorker(path, _actions.Changes));
         if (_actions.RecallDocument(path) is { } state)
         {
             view.Restore(state);
+        }
+        else
+        {
+            view.Viewport.SetZoom(StartZoom);
         }
 
         if (index >= 0)
@@ -160,6 +164,7 @@ internal sealed unsafe partial class MainWindow
             }
         }
 
+        AskAboutRisks();
         FinishClosing();
         AskForPassword();
         Redraw();
@@ -235,7 +240,7 @@ internal sealed unsafe partial class MainWindow
         }
 
         var old = _view!;
-        var view = NewView(old.Path, new DocumentWorker(old.Path, _password!.Text), triedPassword: true);
+        var view = NewView(old.Path, new DocumentWorker(old.Path, _actions.Changes, _password!.Text), triedPassword: true);
         _password.Text = string.Empty;
         if (_actions.RecallDocument(old.Path) is { } state)
         {

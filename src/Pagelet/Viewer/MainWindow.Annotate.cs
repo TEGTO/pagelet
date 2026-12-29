@@ -1,5 +1,6 @@
 using System.Drawing;
 using Pagelet.Annotations;
+using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Selection;
 using Windows.Win32;
@@ -20,7 +21,8 @@ internal sealed unsafe partial class MainWindow
     private const int EditorHeight = 110;
     private const int BubbleWidth = 300;
 
-    private readonly HashSet<DocumentView> _closing = [];
+    // Closed once the worker has answered. True after a save, false while an edit is still on its way.
+    private readonly Dictionary<DocumentView, bool> _closing = [];
     private bool _closesWindow;
     private Tool? _tool;
     private TextEditing? _editing;
@@ -43,7 +45,7 @@ internal sealed unsafe partial class MainWindow
         {
             var annotations = _view!.Annotations;
             var style = _tool?.Style ?? (annotations.Selected is { } selected ? new ToolStyle(selected.Color, selected.Width) : default);
-            return new AnnotateBarState(_tool?.Kind, StyledKind != null, style, annotations.CanUndo, annotations.CanRedo, _hover.OnSelectionBar ? null : _hover.Command);
+            return new AnnotateBarState(_tool?.Kind, StyledKind != null, style, annotations.CanUndo, annotations.CanRedo, annotations.CanSave, _hover.OnSelectionBar ? null : _hover.Command);
         }
     }
 
@@ -116,6 +118,16 @@ internal sealed unsafe partial class MainWindow
                 return true;
             case ViewCommand.Save:
                 view.Save();
+                return true;
+            case ViewCommand.SaveCopy:
+                SaveCopy(view);
+                return true;
+            case ViewCommand.ToggleBookmark when view.Annotations.Obstacle != null:
+                view.Notice = view.Annotations.Obstacle;
+                return true;
+            case ViewCommand.ToggleBookmark:
+                view.ToggleBookmark();
+                DropSelection(view);
                 return true;
             case ViewCommand.Cancel:
                 return CancelAnnotating(view);
@@ -444,9 +456,9 @@ internal sealed unsafe partial class MainWindow
     // True if the document can be closed at once.
     private bool AskToSave(DocumentView view)
     {
-        if (view.IsSaving)
+        if (view.IsSaving || view.Annotations.IsWaiting)
         {
-            _closing.Add(view);
+            _closing[view] = view.IsSaving;
             return false;
         }
 
@@ -456,14 +468,14 @@ internal sealed unsafe partial class MainWindow
         }
 
         Activate(_tabs.IndexOf(view));
-        var choice = _actions.AskToSave(Handle, Path.GetFileName(view.Path));
+        var choice = _actions.AskToSave(Handle, new SaveQuestion($"Save the changes to {Path.GetFileName(view.Path)}?", "Your annotations and bookmarks are lost if you don't save them.", "&Save", "&Don't save"));
         if (choice == SaveChoice.Save)
         {
             view.Save();
-            _closing.Add(view);
+            _closing[view] = true;
         }
 
-        return choice == SaveChoice.Discard;
+        return choice == SaveChoice.Other;
     }
 
     // Asks for every document before closing any, so cancelling leaves all of them open.
@@ -475,7 +487,7 @@ internal sealed unsafe partial class MainWindow
         {
             if (!AskToSave(view))
             {
-                if (!_closing.Contains(view))
+                if (!_closing.ContainsKey(view))
                 {
                     _closing.Clear();
                     return false;
@@ -489,12 +501,46 @@ internal sealed unsafe partial class MainWindow
         return canClose;
     }
 
+    private void SaveCopy(DocumentView view)
+    {
+        var suggested = Path.Combine(Path.GetDirectoryName(view.Path)!, $"{Path.GetFileNameWithoutExtension(view.Path)} (copy).pdf");
+        if (_actions.PickCopy(Handle, suggested) is { } path)
+        {
+            view.SaveCopy(path);
+        }
+    }
+
+    // Saves that may do more than the reader expects wait for an answer.
+    private void AskAboutRisks()
+    {
+        while (_tabs.Find(t => t.Risk != null) is { } view)
+        {
+            var risk = view.TakeRisk();
+            var name = Path.GetFileName(view.Path);
+            var question = risk == SaveRisk.Signed
+                ? new SaveQuestion($"{name} is signed. Save into it anyway?", "The signature stays, but other readers may report that the document was changed after signing.", "&Save anyway", "Save a &copy")
+                : new SaveQuestion($"{name} is damaged. Write it anew?", "Pagelet can read it, but saving means replacing the whole file with a repaired one. Saving a copy leaves this file alone.", "&Write anew", "Save a &copy");
+            var choice = _actions.AskToSave(Handle, question);
+            view.AnswerRisk(choice == SaveChoice.Save);
+            if (choice == SaveChoice.Other)
+            {
+                SaveCopy(view);
+            }
+        }
+    }
+
     private void FinishClosing()
     {
-        foreach (var view in _closing.Where(v => !v.IsSaving).ToList())
+        foreach (var (view, wasSaved) in _closing.Where(c => !c.Key.IsSaving && !c.Key.Annotations.IsWaiting).ToList())
         {
             _closing.Remove(view);
-            if (view.Annotations.HasChanges)
+            var canClose = !view.Annotations.HasChanges || (!wasSaved && AskToSave(view));
+            if (_closing.ContainsKey(view))
+            {
+                continue; // the reader chose to save first
+            }
+
+            if (!canClose)
             {
                 // The reason is on screen; nothing is closed that isn't saved.
                 _closing.Clear();

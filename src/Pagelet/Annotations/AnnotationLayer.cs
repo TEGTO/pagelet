@@ -23,6 +23,7 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     private bool _isListing;
     private int _unanswered;
     private bool _canUndo;
+    private bool _isKept;
 
     // Why nothing can be changed, or null.
     public string? Obstacle { get; set; }
@@ -34,8 +35,16 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
 
     public bool CanRedo { get; private set; }
 
+    // Only the worker's answer tells whether the last edits are stored.
+    public bool IsWaiting => _unanswered > 0;
+
     // Something would be lost if the document were closed now.
-    public bool HasChanges => CanUndo;
+    public bool HasChanges => IsWaiting || (_canUndo && !_isKept);
+
+    // Shown, but only stored outside the PDF, though they may go into it.
+    public bool HasKeptChanges { get; private set; }
+
+    public bool CanSave => HasChanges || HasKeptChanges;
 
     // By page, then from top to bottom.
     public IReadOnlyList<Annotation> All => _all ??= [.. _pages.Values.SelectMany(p => p.OrderBy(a => a.Area.Top).ThenBy(a => a.Area.Left))];
@@ -71,7 +80,7 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
     public void Apply(PagesEdited edited)
     {
         _unanswered--;
-        (_canUndo, CanRedo) = (edited.CanUndo, edited.CanRedo);
+        (_canUndo, CanRedo, _isKept) = (edited.CanUndo, edited.CanRedo, edited.IsKept);
         foreach (var page in edited.Pages)
         {
             Set(page.Page, page.Annotations);
@@ -84,7 +93,22 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         Draft = null;
     }
 
-    public void ApplySave() => (_canUndo, CanRedo) = (false, false);
+    public void ApplyKept() => HasKeptChanges = true;
+
+    public void ApplySave(bool isKept)
+    {
+        (_isKept, HasKeptChanges) = (isKept, false);
+        if (!isKept)
+        {
+            (_canUndo, CanRedo) = (false, false); // the document was opened anew
+        }
+    }
+
+    public void ToggleBookmark(int page, float y, string? title)
+    {
+        _unanswered++;
+        worker.ToggleBookmark(page, y, title);
+    }
 
     // The page on screen has everything that was done to it.
     public void ShowDone(int page)
@@ -192,7 +216,7 @@ internal sealed class AnnotationLayer(DocumentWorker worker, Viewport viewport)
         }
     }
 
-    private void Edit(int page, Action<PdfDocument> change)
+    public void Edit(int page, Action<PdfDocument> change)
     {
         _unanswered++;
         worker.Edit(page, page, change);

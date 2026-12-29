@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using System.Text;
 using Pagelet.Annotations;
 using Pagelet.Navigation;
@@ -17,6 +18,7 @@ internal sealed class DocumentWorker : IDisposable
     private const int StackBytes = 4 << 20;
     // Page texts kept while the search box is open, so each further letter typed doesn't read the document again.
     private const int MaxSearchLetters = 16 << 20;
+    private const string Forbidden = "The author of this PDF doesn't allow annotations.";
 
     // Long jobs, most urgent first. They run in small steps, in the gaps between requests.
     private enum Job
@@ -24,6 +26,7 @@ internal sealed class DocumentWorker : IDisposable
         Copy,
         Contents,
         Measure,
+        Bookmarks,
         Annotations,
         Search,
         FreePictures,
@@ -31,6 +34,10 @@ internal sealed class DocumentWorker : IDisposable
 
     private readonly string _path;
     private readonly string? _password;
+    private readonly ChangeStore _store;
+    // Where this document's changes are kept outside the PDF, if any are.
+    private string? _keptIn;
+    private bool _toldWhereKept;
     private readonly object _gate = new();
     private readonly Queue<DocumentEvent> _finished = [];
     private readonly IEnumerator<bool>?[] _jobs = new IEnumerator<bool>?[Enum.GetValues<Job>().Length];
@@ -47,14 +54,14 @@ internal sealed class DocumentWorker : IDisposable
     private Action? _notify;
     private bool _stopping;
 
-    public DocumentWorker(string path, string? password = null)
+    public DocumentWorker(string path, ChangeStore store, string? password = null)
     {
-        (_path, _password) = (path, password);
+        (_path, _store, _password) = (path, store, password);
         new Thread(Run, StackBytes) { IsBackground = true, Name = "Document" }.Start();
     }
 
     // A worker for what the file holds now.
-    public DocumentWorker Reopen() => new(_path, _password);
+    public DocumentWorker Reopen() => new(_path, _store, _password);
 
     public bool IsRendering
     {
@@ -153,8 +160,44 @@ internal sealed class DocumentWorker : IDisposable
         });
     }
 
-    // Answers with SaveEnded. The document stays open, now with the saved file under it.
-    public void Save() => Enqueue(SaveAndReopen);
+    // Removes the bookmarks on the page or else adds one, named after the section when no title is given. Answers like an edit.
+    public void ToggleBookmark(int page, float y, string? title) => Edit(page, page, document =>
+    {
+        var here = Array.FindAll(document.ReadBookmarks(), b => b.Page == page);
+        foreach (var bookmark in here)
+        {
+            document.DeleteBookmark(bookmark.Id);
+        }
+
+        if (here.Length == 0)
+        {
+            document.AddBookmark(title ?? ContentsTree.SectionAt(ReadOwnContents(document), page, y)?.Title ?? $"Page {LabelOf(document, page)}", page, y);
+        }
+    });
+
+    // Answers with SaveEnded, or with SaveNeedsConsent. The document stays open, now with the saved file under it.
+    public void Save(bool hasConsent) => Enqueue(document => SaveAndReopen(document, hasConsent));
+
+    // For when the store's IsPreferred changed. Answers like a save if changes are now kept outside the PDF, or with
+    // KeptChangesFound if they may now go into it.
+    public void MoveChanges() => Enqueue(document =>
+    {
+        if (!KeepsOutside(document))
+        {
+            if (File.Exists(_keptIn))
+            {
+                Finish(new KeptChangesFound());
+            }
+        }
+        else if (_keptIn != null || document.ReadChanges().Length > 0)
+        {
+            Finish(new SaveEnded(Keep(document), IsKept: true));
+        }
+    });
+
+    // Answers with Noticed. The document stays as it is.
+    public void SaveCopy(string path) => Enqueue(document =>
+        Finish(new Noticed(document.CanAnnotate ? Try(() => PdfSaver.SaveCopy(document, path, _password)) ?? $"Saved a copy as {Path.GetFileName(path)}." : Forbidden)));
 
     public IReadOnlyList<DocumentEvent> Collect()
     {
@@ -226,7 +269,7 @@ internal sealed class DocumentWorker : IDisposable
             // Before opening, or a change made in between would go unnoticed.
             using var watch = new FileWatch(_path, () => Finish(new FileChanged(), isWork: false));
             _watch = watch;
-            var document = PdfDocument.Open(_path, _password);
+            var document = OpenWithChanges();
             lock (_gate)
             {
                 _document = document;
@@ -238,12 +281,13 @@ internal sealed class DocumentWorker : IDisposable
             lock (_gate)
             {
                 _jobs[(int)Job.Measure] = Measure(sizes);
+                _jobs[(int)Job.Bookmarks] = FindBookmarks();
             }
 
             Finish(new PagesMeasured([.. sizes]));
-            if (Obstacle(document) is { } reason)
+            if (!document.CanAnnotate && !document.CanSaveIncrementally)
             {
-                Finish(new EditingForbidden(reason));
+                Finish(new EditingForbidden(Forbidden));
             }
 
             while (Next() is { } work)
@@ -271,19 +315,96 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    private string? Obstacle(PdfDocument document)
+    private PdfDocument OpenWithChanges()
     {
-        if (!document.CanAnnotate)
+        if (_store.Find(_path) is not var (kept, changes))
         {
-            return "The author of this PDF doesn't allow annotations.";
+            return PdfDocument.Open(_path, _password);
         }
 
-        if (!document.CanSaveIncrementally)
+        try
         {
-            return "This PDF is damaged, so annotations can't be saved into it.";
+            var document = PdfDocument.Open(_path, _password, changes);
+            // MuPDF would skip a broken end in silence.
+            if (document.CanSaveIncrementally && changes.AsSpan().EndsWith("%%EOF\n"u8))
+            {
+                _keptIn = kept;
+                if (!KeepsOutside(document))
+                {
+                    Finish(new KeptChangesFound());
+                }
+
+                return document;
+            }
+
+            document.Dispose();
+        }
+        catch (PdfException ex) when (!ex.PasswordNeeded)
+        {
+            // The PDF itself may still be fine.
         }
 
-        return File.Exists(_path) && File.GetAttributes(_path).HasFlag(FileAttributes.ReadOnly) ? "This file is read-only, so annotations can't be saved into it." : null;
+        // Moved away, or the next change would overwrite what might still be rescued.
+        Try(() => File.Move(kept, kept + ".unreadable", overwrite: true));
+        Finish(new Noticed("The annotations Pagelet kept for this PDF can't be read."));
+        return PdfDocument.Open(_path, _password);
+    }
+
+    private bool IsReadOnly => File.Exists(_path) && File.GetAttributes(_path).HasFlag(FileAttributes.ReadOnly);
+
+    // Changes to a damaged PDF only make sense together with the repair.
+    private bool KeepsOutside(PdfDocument document) => document.CanSaveIncrementally && (_store.IsPreferred || !document.CanAnnotate || IsReadOnly);
+
+    // Returns what went wrong, or null.
+    private string? Keep(PdfDocument document)
+    {
+        var error = Try(() =>
+        {
+            if (_keptIn == null)
+            {
+                var path = _store.PathFor(_path);
+                if (FileStamp.Of(_path) != document.Stamp)
+                {
+                    throw new PdfException("Another program has changed or removed the file.");
+                }
+
+                _keptIn = path;
+            }
+
+            ChangeStore.Write(_keptIn, document.ReadChanges());
+        });
+        if (error == null && !_toldWhereKept && !_store.IsPreferred)
+        {
+            _toldWhereKept = true;
+            Finish(new Noticed($"{(document.CanAnnotate ? "This file is read-only" : "This PDF doesn't allow annotations")}, so yours are kept on this computer, outside the PDF."));
+        }
+
+        return error;
+    }
+
+    private static string? Try(Action action)
+    {
+        try
+        {
+            action();
+            return null;
+        }
+        catch (PdfException ex)
+        {
+            return $"Not saved. {ex.Message}";
+        }
+        catch (FileNotFoundException)
+        {
+            return "Not saved. The file is gone. Ctrl+Shift+S saves a copy.";
+        }
+        catch (IOException)
+        {
+            return "Not saved. The file can't be written. It may be open in another program, or the disk may be full.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return "Not saved. Windows doesn't allow writing to this file or its folder. Ctrl+Shift+S saves a copy elsewhere.";
+        }
     }
 
     private Action<PdfDocument>? Next()
@@ -411,7 +532,7 @@ internal sealed class DocumentWorker : IDisposable
         ContentsEntry[] entries = [];
         try
         {
-            entries = _document!.ReadContents();
+            entries = ReadOwnContents(_document!);
         }
         catch (PdfException)
         {
@@ -420,6 +541,41 @@ internal sealed class DocumentWorker : IDisposable
 
         Finish(new ContentsRead(entries));
         yield break;
+    }
+
+    // Without the reader's bookmarks, which are stored among them.
+    private static ContentsEntry[] ReadOwnContents(PdfDocument document)
+    {
+        var entries = document.ReadContents();
+        var first = Array.FindIndex(entries, e => e.Level == 0 && e.Title == PdfDocument.BookmarkGroup);
+        if (first < 0)
+        {
+            return entries;
+        }
+
+        var next = Array.FindIndex(entries, first + 1, e => e.Level == 0);
+        return [.. entries[..first], .. next < 0 ? [] : entries[next..]];
+    }
+
+    private static string LabelOf(PdfDocument document, int page) =>
+        document.HasPageLabels && document.PageLabel(page) is { Length: > 0 } label ? label : (page + 1).ToString(CultureInfo.InvariantCulture);
+
+    private IEnumerator<bool> FindBookmarks()
+    {
+        Finish(new BookmarksRead(ReadBookmarks(_document!)));
+        yield break;
+    }
+
+    private static Bookmark[] ReadBookmarks(PdfDocument document)
+    {
+        try
+        {
+            return document.ReadBookmarks();
+        }
+        catch (PdfException)
+        {
+            return []; // like contents that can't be read
+        }
     }
 
     private IEnumerator<bool> FindAnnotations()
@@ -468,32 +624,56 @@ internal sealed class DocumentWorker : IDisposable
         }
 
         var (canUndo, canRedo) = document.EditState;
-        Finish(new PagesEdited([.. pages], canUndo, canRedo, isUndo));
+        var isKept = false;
+        if (KeepsOutside(document))
+        {
+            var error = Keep(document);
+            isKept = error == null;
+            if (error != null)
+            {
+                Finish(new Noticed(error));
+            }
+        }
+
+        Finish(new PagesEdited([.. pages], ReadBookmarks(document), canUndo, canRedo, isUndo, isKept));
     }
 
-    private void SaveAndReopen(PdfDocument document)
+    private void SaveAndReopen(PdfDocument document, bool hasConsent)
     {
-        string? error = null;
-        try
+        if (KeepsOutside(document))
+        {
+            Finish(new SaveEnded(Keep(document), IsKept: true));
+            return;
+        }
+
+        if (!hasConsent && FindRisk(document) is { } risk)
+        {
+            Finish(new SaveNeedsConsent(risk));
+            return;
+        }
+
+        Finish(new SaveEnded(Try(() =>
         {
             PdfSaver.Save(document, _password);
             _watch!.Accept();
+            if (_keptIn != null)
+            {
+                Try(() => ChangeStore.Delete(_keptIn)); // a leftover only fits the PDF as it was
+                _keptIn = null;
+            }
+
             Replace(PdfDocument.Open(_path, _password));
-        }
-        catch (PdfException ex)
+        }), IsKept: false));
+    }
+
+    private static SaveRisk? FindRisk(PdfDocument document)
+    {
+        if (!document.CanSaveIncrementally)
         {
-            error = ex.Message;
-        }
-        catch (IOException)
-        {
-            error = "The file can't be written. It may be open in another program, or the disk may be full.";
-        }
-        catch (UnauthorizedAccessException)
-        {
-            error = "Windows doesn't allow writing to this file or its folder.";
+            return SaveRisk.Damaged;
         }
 
-        Finish(new SaveEnded(error == null ? null : $"Not saved. {error}"));
+        return document.IsSigned ? SaveRisk.Signed : null;
     }
 
     private IEnumerator<bool> DropPictures()

@@ -47,6 +47,7 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetOpenFileName
+GetSaveFileName
 GetStockObject
 GetSystemMetricsForDpi
 GetTextExtentPoint32W
@@ -112,6 +113,7 @@ SetWindowPlacement
 SetWindowPos
 SetWindowSubclass
 SetWindowText
+SHChangeNotify
 ShellExecute
 ShowWindow
 SIZE_MINIMIZED

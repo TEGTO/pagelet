@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M5: 84 ms with 100 pages, 82 ms with 3,000) |
-| G2 | Private memory, 100-page text PDF open | < 40 MB (M5: 20 MB) |
-| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M5: 71 MB in total; a minimized scan falls from 72 to 19 MB) |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M7: 45 ms with 100 pages, median of 5, in the footprint tests) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M6: 21 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M6: 69 MB in total; a minimized scan falls from 72 to 18 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
-| G5 | Scroll and zoom | 95% of frames < 16 ms (M5: 3 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M5: 7.0 MB) |
+| G5 | Scroll and zoom | 95% of frames < 16 ms (M6: 4 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
+| G6 | Installed size | < 10 MB (M7: 7.2 MB for Pagelet and its licence texts; Velopack adds a 3.9 MB updater beside it, about 11 MB together) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -96,7 +96,7 @@ F9 shows or hides it; its width and last panel are remembered.
 
 - FR-M1: Ctrl+B bookmarks the current position, or removes the bookmark on this page. The name starts as the selected text, else the current section, else "Page N".
 - FR-M2: A ribbon at the page corner marks a bookmarked page.
-- FR-M3: Bookmarks are saved in the PDF's contents tree under one entry, "My bookmarks", so other readers show them. The PDF's own entries are never changed.
+- FR-M3: Bookmarks are saved in the PDF's contents tree under one entry, "My bookmarks", so other readers show them. The PDF's own entries are never changed. Pagelet's own contents panel leaves that entry out.
 
 ### 4.7 Annotations and notes
 
@@ -113,13 +113,13 @@ F9 shows or hides it; its width and last panel are remembered.
 Option **"Write changes into the PDF"**, on by default.
 
 - FR-V1 **On**: changes are kept in memory until Ctrl+S. A dot on the tab marks unsaved changes. Closing the tab or window asks Save / Discard / Cancel.
-- FR-V2 **Off**: changes are kept in `%APPDATA%\pagelet` as they are made. The PDF is never touched and nothing is asked on close. They are matched to the PDF by its content, so moving or renaming the file keeps them.
+- FR-V2 **Off**: changes are kept in `%APPDATA%\pagelet` as they are made. The PDF is never touched and nothing is asked on close. They are matched to the PDF by its content, so moving or renaming the file keeps them; if another program changes the PDF, they stay with the old content. What is stored are the bytes a save would have appended.
 - FR-V3: Turning the option back on moves changes kept in app data into a PDF on its next save.
 - FR-V4: A save is **incremental**: changes are appended and the original bytes stay as they were. Pagelet writes a temporary file beside the PDF, reopens it to check it, then swaps it in. On any failure the original stays, the changes stay in memory, and the reason is shown. If another program has changed the file since it was opened, Pagelet refuses to save over it.
-- FR-V5: Ctrl+Shift+S saves a copy under another name.
+- FR-V5: Ctrl+Shift+S saves a copy under another name. The tab stays on the original, with its changes still unsaved. Not offered when the PDF's permissions forbid annotating.
 - FR-V6: Read-only files, and PDFs whose permissions forbid annotating, work as in FR-V2, with a one-line notice.
 - FR-V7: A **signed** PDF warns before the first save that other readers may report the document as changed after signing.
-- FR-V8: A damaged PDF that MuPDF had to repair cannot be saved incrementally. Pagelet asks before rewriting it in full and suggests saving a copy.
+- FR-V8: A damaged PDF that MuPDF had to repair cannot be saved incrementally. Pagelet asks before rewriting it in full and suggests saving a copy. Its changes cannot be kept in app data either, so they work as in FR-V1 even with the option off.
 
 ### 4.9 Options
 
@@ -127,7 +127,9 @@ Option **"Write changes into the PDF"**, on by default.
 |---|---|
 | Theme (Windows / dark / light) | Windows |
 | Write changes into the PDF | on |
-| Default zoom for new documents | Fit width |
+| Default zoom for new documents (fit width / fit page / 100%) | Fit width |
+
+Options is a panel below its button (Ctrl+comma). Every change applies at once. Switching where changes are kept moves those of the open documents.
 
 - FR-OP1: Settings live in `%APPDATA%\pagelet\settings.json`. A corrupt file falls back to the defaults and logs a warning. Writes go to a temporary file that is then swapped in.
 - FR-OP2: Options shows the app version and links to the licence and source code.
@@ -162,7 +164,8 @@ Option **"Write changes into the PDF"**, on by default.
 | F6 / F9 / F11 | Annotation tools / sidebar / full screen |
 | Del | Delete the selected annotation |
 | Ctrl+Enter | Finish typing a note or text box |
-| Esc | Drop the tool, selection or search |
+| Ctrl+comma | Options |
+| Esc | Drop the tool, selection or search; close the options |
 
 With text selected, H, U, S and N apply to it at once.
 
@@ -182,7 +185,8 @@ With text selected, H, U, S and N apply to it at once.
 | Thousands of pages | Opens as fast as a short one; page sizes load as needed |
 | Mixed or huge page sizes | Each page fits by its own size; very large ones render only the visible part |
 | One broken page | A placeholder for that page; the rest works |
-| File deleted while open | Stays readable; saving offers a copy |
+| File deleted while open | Stays readable; saving says to use Ctrl+Shift+S for a copy |
+| Changes kept in app data can't be read | The PDF opens without them, with a notice; the file is set aside as `.unreadable` |
 | Disk full or folder not writable while saving | FR-V4: original untouched, changes kept |
 | PDF open in another program that locks it | Opens if Windows allows reading; saving explains the lock |
 | Network drive goes away | A notice; the window stays responsive |
@@ -232,6 +236,23 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | | SumatraPDF | 4,668 ms | 106.5 MB |
 | | Okular | 4,390 ms | 46.9 MB |
 
+After M7, medians of 3 runs, same machine and method. Okular was 26.07.70 this time:
+
+| PDF | Reader | First page | Private memory |
+|---|---|---|---|
+| 100 pages | Pagelet | 62 ms | 19.7 MB |
+| | SumatraPDF | 225 ms | 41.9 MB |
+| | Okular | 615 ms | 92.9 MB |
+| 3,000 pages | Pagelet | 76 ms | 24.3 MB |
+| | SumatraPDF | 294 ms | 43.1 MB |
+| | Okular | 595 ms | 100.6 MB |
+| Drawing | Pagelet | 874 ms | 27.4 MB |
+| | SumatraPDF | 1,220 ms | 49.5 MB |
+| | Okular | 1,787 ms | 90.2 MB |
+| Scan | Pagelet | 424 ms | 72.3 MB |
+| | SumatraPDF | 2,234 ms | 109.5 MB |
+| | Okular | 1,537 ms | 90.1 MB |
+
 ## 10. Packaging
 
 - Velopack as installer only, as in Darkshot: per user, no admin, Start menu shortcut, "Open with" entry. Uninstall removes the entry and leaves settings and notes.
@@ -249,8 +270,8 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | M3 ✅ | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
 | M4 ✅ | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
 | M5 ✅ | Annotations, notes panel, undo/redo, saving with Ctrl+S and asking on close | §4.7, FR-B4, FR-V1, FR-V4 |
-| M6 | Bookmarks, saving a copy, app-data storage, signed and damaged files | §4.6, §4.8, FR-B2, G7 |
-| M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
+| M6 ✅ | Bookmarks, saving a copy, app-data storage, signed and damaged files | §4.6, §4.8, FR-B2, G7 |
+| M7 ✅ | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
 
 If a risk check in M1 fails, work stops until a different approach is agreed.
 
