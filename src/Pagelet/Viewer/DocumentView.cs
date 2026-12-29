@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Globalization;
+using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Native;
 using Pagelet.Navigation;
@@ -18,6 +19,7 @@ internal sealed class DocumentView : IDisposable
     private readonly TileCache _cache;
     private readonly HashSet<int> _broken = [];
     private readonly History _history = new();
+    private readonly Dictionary<int, int> _editions = [];
     private string[] _labels = [];
     private bool _contentsWanted;
     // Where to start, and where that led: page sizes are guesses at first, so it is done again once they are known.
@@ -28,6 +30,7 @@ internal sealed class DocumentView : IDisposable
     {
         (_worker, Path, _cache) = (worker, path, cache);
         Text = new TextLayer(worker, Viewport);
+        Annotations = new AnnotationLayer(worker, Viewport);
     }
 
     public string Path { get; }
@@ -35,6 +38,15 @@ internal sealed class DocumentView : IDisposable
     public Viewport Viewport { get; } = new();
 
     public TextLayer Text { get; }
+
+    public AnnotationLayer Annotations { get; }
+
+    // One line for the reader, until they do something else.
+    public string? Notice { get; set; }
+
+    public bool IsSaving { get; private set; }
+
+    public void DropNotice() => Notice = null;
 
     // Receives text that was copied and is ready for the clipboard.
     public Action<string>? Copied { get; init; }
@@ -55,6 +67,8 @@ internal sealed class DocumentView : IDisposable
     public RowList ContentsRows { get; } = new();
 
     public RowList ThumbnailRows { get; } = new();
+
+    public RowList NoteRows { get; } = new();
 
     // The row in the contents the top of the screen belongs to.
     public int? CurrentSection
@@ -106,6 +120,18 @@ internal sealed class DocumentView : IDisposable
         {
             _contentsWanted = true;
             _worker.ReadContents();
+        }
+    }
+
+    // A worker for what the file holds now, with the same password.
+    public DocumentWorker Reopen() => _worker.Reopen();
+
+    public void Save()
+    {
+        if (Annotations.HasChanges && !IsSaving)
+        {
+            IsSaving = true;
+            _worker.Save();
         }
     }
 
@@ -161,6 +187,11 @@ internal sealed class DocumentView : IDisposable
                     break;
                 case FileChanged:
                     IsOutdated = true;
+                    if (Annotations.HasChanges)
+                    {
+                        Notice = "Another program has changed this file, so your annotations can't be saved into it.";
+                    }
+
                     break;
                 case LabelsRead read:
                     _labels = read.Labels;
@@ -170,6 +201,32 @@ internal sealed class DocumentView : IDisposable
                     break;
                 case PageRead read:
                     Text.Add(read);
+                    Annotations.Set(read.Page, read.Annotations);
+                    break;
+                case EditingForbidden forbidden:
+                    Annotations.Obstacle = forbidden.Reason;
+                    break;
+                case PagesEdited edited:
+                    ShowEdited(edited);
+                    break;
+                case EditFailed failed:
+                    Annotations.ApplyFailure();
+                    Notice = failed.Reason;
+                    break;
+                case SaveEnded ended:
+                    IsSaving = false;
+                    Notice = ended.Error;
+                    if (ended.Error == null)
+                    {
+                        Annotations.ApplySave();
+                    }
+
+                    break;
+                case AnnotationsRead read:
+                    Annotations.Set(read.Page, read.Annotations);
+                    break;
+                case AnnotationsListed:
+                    Annotations.CompleteList();
                     break;
                 case PageSearched found:
                     Text.AddMatches(found);
@@ -219,14 +276,21 @@ internal sealed class DocumentView : IDisposable
     public void DrawThumbnail(DibSurface frame, Rectangle clip, int page, Rectangle target, bool darkPages, List<TileRequest> missing)
     {
         frame.Fill(Rectangle.Intersect(target, clip), darkPages ? Palette.DarkPaper : Palette.LightPaper);
-        var key = new TileKey(page, ThumbnailScale(page, target.Size), Viewport.Rotation, darkPages, 0, 0) { Document = _id, IsThumbnail = true };
-        if (_cache.Find(key) is { } image)
+        var key = new TileKey(page, ThumbnailScale(page, target.Size), Viewport.Rotation, darkPages, 0, 0) { Document = _id, IsThumbnail = true, Edition = EditionOf(page) };
+        var image = _cache.Find(key);
+        if (image != null)
         {
-            frame.DrawImage(image.Pixels(), image.Bounds.Size, target, clip);
+            _cache.DropStandIns(key);
         }
         else if (!_broken.Contains(page))
         {
             missing.Add(new TileRequest(key, new Rectangle(Point.Empty, target.Size)));
+            image = _cache.StandIns(key, new RectangleF(PointF.Empty, Viewport.PageSize(page))) is [var before, ..] ? before : null;
+        }
+
+        if (image != null)
+        {
+            frame.DrawImage(image.Pixels(), image.Bounds.Size, target, clip);
         }
     }
 
@@ -234,6 +298,28 @@ internal sealed class DocumentView : IDisposable
     {
         _worker.Dispose();
         _cache.Forget(_id);
+    }
+
+    private int EditionOf(int page) => _editions.GetValueOrDefault(page);
+
+    private void ShowEdited(PagesEdited edited)
+    {
+        Annotations.Apply(edited);
+        foreach (var page in edited.Pages)
+        {
+            _editions[page.Page] = EditionOf(page.Page) + 1;
+            if (Text.IsRead(page.Page))
+            {
+                Text.Add(page);
+            }
+        }
+
+        // What is taken back should be seen to go.
+        var (first, last) = Viewport.VisiblePages;
+        if (edited is { IsUndo: true, Pages.Length: > 0 } && (edited.Pages[^1].Page < first || edited.Pages[0].Page > last))
+        {
+            Jump(v => v.GoTo(edited.Pages[0].Page));
+        }
     }
 
     private float ThumbnailScale(int page, Size room)
@@ -288,6 +374,7 @@ internal sealed class DocumentView : IDisposable
         else
         {
             _cache.DropStandIns(key);
+            Annotations.ShowDone(page);
         }
 
         foreach (var image in ready.OfType<TileImage>())
@@ -338,5 +425,5 @@ internal sealed class DocumentView : IDisposable
         }
     }
 
-    private TileKey Key(int page, bool darkPages) => new(page, Viewport.Layout[page].Scale, Viewport.Rotation, darkPages, 0, 0) { Document = _id };
+    private TileKey Key(int page, bool darkPages) => new(page, Viewport.Layout[page].Scale, Viewport.Rotation, darkPages, 0, 0) { Document = _id, Edition = EditionOf(page) };
 }

@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Annotations;
 using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Selection;
@@ -25,8 +26,24 @@ internal sealed record TileRendered(TileImage Image) : DocumentEvent;
 
 internal sealed record TileFailed(TileKey Key, string Reason) : DocumentEvent;
 
-// Text and links of a page. Both are empty if they could not be read.
-internal sealed record PageRead(int Page, PageText Text, PageLink[] Links) : DocumentEvent;
+// What lies on a page. Whatever could not be read is empty.
+internal sealed record PageRead(int Page, PageText Text, PageLink[] Links, Annotation[] Annotations) : DocumentEvent;
+
+// Sent once, if annotations can't be saved into the file.
+internal sealed record EditingForbidden(string Reason) : DocumentEvent;
+
+// Answers every edit that worked. No pages when there was nothing to undo.
+internal sealed record PagesEdited(PageRead[] Pages, bool CanUndo, bool CanRedo, bool IsUndo) : DocumentEvent;
+
+internal sealed record EditFailed(string Reason) : DocumentEvent;
+
+// The error is null if the file now holds all changes.
+internal sealed record SaveEnded(string? Error) : DocumentEvent;
+
+// Only sent for pages that have some.
+internal sealed record AnnotationsRead(int Page, Annotation[] Annotations) : DocumentEvent;
+
+internal sealed record AnnotationsListed : DocumentEvent;
 
 // Only sent for pages with matches.
 internal sealed record PageSearched(SearchQuery Query, int Page, TextSpan[] Matches) : DocumentEvent;

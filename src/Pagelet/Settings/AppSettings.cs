@@ -1,3 +1,5 @@
+using Pagelet.Annotations;
+
 namespace Pagelet.Settings;
 
 internal enum Theme
@@ -11,6 +13,7 @@ internal enum SidebarPanel
 {
     Contents,
     Thumbnails,
+    Notes,
 }
 
 internal sealed record AppSettings
@@ -25,4 +28,8 @@ internal sealed record AppSettings
 
     // At 96 dpi.
     public float SidebarWidth { get; init; } = 240;
+
+    public bool ShowAnnotateBar { get; init; }
+
+    public ToolStyles Tools { get; init; } = ToolStyles.Default;
 }

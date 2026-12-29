@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Annotations;
 using Pagelet.Document;
 using Pagelet.Saving;
 using Pagelet.Tests.Shared;
@@ -94,10 +95,10 @@ public sealed class PdfSaverTests
     private static void SaveAllKinds(string path, string? password = null)
     {
         using var document = PdfDocument.Open(path, password);
-        document.AddNote(0, new PointF(400, 100), "Нотатка: note text");
-        document.AddTextBox(0, new RectangleF(72, 200, 300, 40), "Text box, Текст");
-        document.AddArrow(0, new PointF(100, 400), new PointF(300, 300));
-        document.AddHighlight(0, new RectangleF(70, 70, 100, 30));
+        document.Add(new NewAnnotation(AnnotationKind.Note, 0, [new PointF(400, 100)], ToolStyles.Yellow, Text: "Нотатка: note text"));
+        document.Add(new NewAnnotation(AnnotationKind.TextBox, 0, [new PointF(72, 200), new PointF(372, 240)], ToolStyles.Red, Text: "Text box, Текст"));
+        document.Add(new NewAnnotation(AnnotationKind.Arrow, 0, [new PointF(100, 400), new PointF(300, 300)], ToolStyles.Red, 2));
+        document.Add(new NewAnnotation(AnnotationKind.Highlight, 0, [new PointF(70, 70), new PointF(170, 100)], ToolStyles.Yellow));
         document.AddBookmark("First", 0, 0);
         document.AddBookmark("Second", 1, 100);
         PdfSaver.Save(document, password);
@@ -109,8 +110,8 @@ public sealed class PdfSaverTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(File.ReadAllBytes(path).AsSpan(0, original.Length).SequenceEqual(original), Is.True);
-            Assert.That(saved.AnnotationCount(0), Is.EqualTo(4));
-            Assert.That(saved.AnnotationCount(1), Is.Zero);
+            Assert.That(saved.ReadAnnotations(0), Has.Length.EqualTo(4));
+            Assert.That(saved.ReadAnnotations(1), Is.Empty);
             Assert.That(Contents(saved), Is.EqualTo(contents));
         }
     }

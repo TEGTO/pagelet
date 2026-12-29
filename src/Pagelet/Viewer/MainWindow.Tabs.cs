@@ -70,6 +70,7 @@ internal sealed unsafe partial class MainWindow
         if (view != _view)
         {
             HideEdit();
+            EndEditing(accept: true);
             CloseSearch(_view);
             PInvoke.ReleaseCapture();
             if (_view != null && _tabs.Contains(_view))
@@ -101,6 +102,16 @@ internal sealed unsafe partial class MainWindow
             return;
         }
 
+        EndEditing(accept: true);
+        if (AskToSave(view))
+        {
+            Close(view);
+        }
+    }
+
+    private void Close(DocumentView view)
+    {
+        var index = _tabs.IndexOf(view);
         KeepStates([view]);
         _tabs.RemoveAt(index);
         Activate(view == _view ? Math.Min(index, _tabs.Count - 1) : ActiveTab);
@@ -135,11 +146,11 @@ internal sealed unsafe partial class MainWindow
         foreach (var view in _tabs.ToList())
         {
             view.Collect();
-            if (view.IsOutdated)
+            if (view.IsOutdated && !view.Annotations.HasChanges)
             {
                 view.IsOutdated = false;
                 DropSuccessor(view);
-                _successors[view] = NewView(view.Path, new DocumentWorker(view.Path));
+                _successors[view] = NewView(view.Path, view.Reopen());
             }
 
             if (_successors.TryGetValue(view, out var successor))
@@ -149,6 +160,7 @@ internal sealed unsafe partial class MainWindow
             }
         }
 
+        FinishClosing();
         AskForPassword();
         Redraw();
     }
@@ -156,7 +168,12 @@ internal sealed unsafe partial class MainWindow
     // A file that can't be read, perhaps because it is still being written, leaves the old pages on screen.
     private void FinishReload(DocumentView view, DocumentView successor)
     {
-        if (!successor.Viewport.IsEmpty || successor.NeedsPassword)
+        if (view.Annotations.HasChanges)
+        {
+            DropSuccessor(view);
+            view.IsOutdated = true; // for when they have been taken back
+        }
+        else if (!successor.Viewport.IsEmpty || successor.NeedsPassword)
         {
             _successors.Remove(view);
             if (!view.Viewport.IsEmpty)

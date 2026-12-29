@@ -1,6 +1,7 @@
 AllowSetForegroundWindow
 BeginPaint
 BitBlt
+ChooseColor
 CloseClipboard
 COPYDATASTRUCT
 CreateBitmap
@@ -28,8 +29,10 @@ EmptyClipboard
 EN_CHANGE
 EndPaint
 ES_AUTOHSCROLL
+ES_AUTOVSCROLL
 ES_CENTER
 ES_LEFT
+ES_MULTILINE
 ES_PASSWORD
 FillRect
 FindWindow
@@ -67,8 +70,10 @@ HTTOP
 HTTOPLEFT
 HTTOPRIGHT
 IDC_ARROW
+IDC_CROSS
 IDC_HAND
 IDC_IBEAM
+IDC_SIZEALL
 IDC_SIZEWE
 InvalidateRect
 IsIconic
@@ -76,6 +81,7 @@ IsZoomed
 KillTimer
 LoadCursor
 LoadIcon
+MESSAGEBOX_RESULT
 MonitorFromWindow
 NCCALCSIZE_PARAMS
 OpenClipboard
@@ -109,6 +115,7 @@ SetWindowText
 ShellExecute
 ShowWindow
 SIZE_MINIMIZED
+TaskDialogIndirect
 TrackMouseEvent
 TranslateMessage
 TTM_ADDTOOLW
@@ -147,6 +154,7 @@ WM_NCLBUTTONUP
 WM_NCMOUSELEAVE
 WM_NCMOUSEMOVE
 WM_PAINT
+WM_QUERYENDSESSION
 WM_SETCURSOR
 WM_SETFONT
 WM_SETTINGCHANGE

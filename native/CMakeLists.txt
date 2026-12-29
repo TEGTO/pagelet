@@ -73,7 +73,7 @@ target_compile_definitions(mupdf
 set(objects
   $<TARGET_OBJECTS:mupdf> $<TARGET_OBJECTS:freetype> $<TARGET_OBJECTS:jpeg> $<TARGET_OBJECTS:lcms2>
   $<TARGET_OBJECTS:zlib> $<TARGET_OBJECTS:jbig2dec> $<TARGET_OBJECTS:openjpeg>)
-set(wrapper pagelet_mupdf.c page_render.c page_text.c file_stream.c system_fonts.c)
+set(wrapper pagelet_mupdf.c annotations.c page_render.c page_text.c file_stream.c system_fonts.c)
 
 function(wrapper_options target)
   target_include_directories(${target} PRIVATE "${MUPDF_DIR}/include")

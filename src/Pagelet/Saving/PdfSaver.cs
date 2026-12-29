@@ -12,6 +12,12 @@ internal static class PdfSaver
             throw new PdfException("The document is damaged and cannot be saved without rewriting it.");
         }
 
+        // Changes are appended at places counted in the original bytes.
+        if (FileStamp.Of(document.Path) != document.Stamp)
+        {
+            throw new PdfException("Another program has changed or removed the file.");
+        }
+
         // Checked first: the copy would inherit the attribute and could not even be deleted again.
         if (File.GetAttributes(document.Path).HasFlag(FileAttributes.ReadOnly))
         {

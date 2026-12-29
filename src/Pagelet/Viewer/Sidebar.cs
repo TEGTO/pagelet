@@ -1,4 +1,5 @@
 using System.Drawing;
+using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Settings;
 using Windows.Win32.Graphics.Gdi;
@@ -15,6 +16,8 @@ internal sealed class Sidebar
     private const int Button = 30;
     private const int Gap = 4;
     private const int EntryHeight = 26;
+    private const int NoteHeight = 32;
+    private const int NoteEnd = 44;
     private const int Indent = 14;
     private const int Chevron = 20;
     private const int PreviewWidth = 140;
@@ -32,11 +35,21 @@ internal sealed class Sidebar
     public Sidebar(DocumentView view, SidebarPanel panel, Rectangle area, float dpiScale)
     {
         (_view, _panel, _area, _dpiScale) = (view, panel, area, dpiScale);
-        var rows = panel == SidebarPanel.Contents ? view.Contents?.RowCount ?? 0 : view.Viewport.Layout.PageCount;
-        Rows.Layout(rows, Scaled(panel == SidebarPanel.Contents ? EntryHeight : PreviewHeight + LabelHeight + PreviewGap), ListArea.Height);
+        var (rows, height) = panel switch
+        {
+            SidebarPanel.Contents => (view.Contents?.RowCount ?? 0, EntryHeight),
+            SidebarPanel.Notes => (view.Annotations.All.Count, NoteHeight),
+            _ => (view.Viewport.Layout.PageCount, PreviewHeight + LabelHeight + PreviewGap),
+        };
+        Rows.Layout(rows, Scaled(height), ListArea.Height);
     }
 
-    public RowList Rows => _panel == SidebarPanel.Contents ? _view.ContentsRows : _view.ThumbnailRows;
+    public RowList Rows => _panel switch
+    {
+        SidebarPanel.Contents => _view.ContentsRows,
+        SidebarPanel.Notes => _view.NoteRows,
+        _ => _view.ThumbnailRows,
+    };
 
     public Rectangle ListArea => Rectangle.FromLTRB(_area.Left, Math.Min(_area.Top + Scaled(HeaderHeight), _area.Bottom), _area.Right, _area.Bottom);
 
@@ -46,7 +59,8 @@ internal sealed class Sidebar
     {
         int side = (int)(Button * dpiScale), gap = (int)(Gap * dpiScale);
         var first = new Rectangle(area.Left + gap, area.Top + gap, side, side);
-        return [new(ViewCommand.ShowContents, first, "Contents"), new(ViewCommand.ShowThumbnails, first with { X = first.Right + gap }, "Thumbnails")];
+        return [new(ViewCommand.ShowContents, first, "Contents"), new(ViewCommand.ShowThumbnails, first with { X = first.Right + gap }, "Thumbnails"),
+            new(ViewCommand.ShowNotes, first with { X = first.Right + side + (2 * gap) }, "Notes")];
     }
 
     public bool IsOnEdge(Point at) => at.Y >= _area.Top && Math.Abs(at.X - _area.Right) <= Scaled(EdgeReach);
@@ -68,6 +82,12 @@ internal sealed class Sidebar
             return;
         }
 
+        if (_panel == SidebarPanel.Notes)
+        {
+            ClickNote(_view.Annotations.All[row], BinOf(row).Contains(at));
+            return;
+        }
+
         var contents = _view.Contents!;
         var entry = contents[row];
         if (contents.HasChildren(row) && (entry.Page < 0 || ChevronOf(row).Contains(at)))
@@ -80,6 +100,19 @@ internal sealed class Sidebar
         }
     }
 
+    private void ClickNote(Annotation note, bool onBin)
+    {
+        if (onBin && CanDelete(note))
+        {
+            _view.Annotations.Delete(note);
+        }
+        else
+        {
+            _view.Jump(v => v.Reveal(note.Page, note.Area));
+            _view.Annotations.Select(note);
+        }
+    }
+
     // Returns the previews that still have to be rendered.
     public List<TileRequest> Draw(DibSurface frame, Palette palette, bool darkPages, int? hoveredRow, bool isScrolling, TextPainter text)
     {
@@ -89,6 +122,11 @@ internal sealed class Sidebar
         {
             _view.WantContents();
             DrawContents(frame, palette, hoveredRow, text);
+        }
+        else if (_panel == SidebarPanel.Notes)
+        {
+            _view.Annotations.List();
+            DrawNotes(frame, palette, hoveredRow, text);
         }
         else
         {
@@ -115,7 +153,7 @@ internal sealed class Sidebar
                 frame.Fill(bounds, palette.Hover);
             }
 
-            var isActive = command == (panel == SidebarPanel.Contents ? ViewCommand.ShowContents : ViewCommand.ShowThumbnails);
+            var isActive = command == panel switch { SidebarPanel.Contents => ViewCommand.ShowContents, SidebarPanel.Notes => ViewCommand.ShowNotes, _ => ViewCommand.ShowThumbnails };
             Icons.Draw(command, frame.Pixels(), frame.Size.Width, area, bounds, dpiScale, isActive ? palette.Accent : palette.Icon);
         }
     }
@@ -155,6 +193,53 @@ internal sealed class Sidebar
 
             text.Draw(frame.Dc, contents[row].Title, Rectangle.FromLTRB(chevron.Right, bounds.Top, bounds.Right - Scaled(ScrollReach), bounds.Bottom), palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
         }
+    }
+
+    // One line for each: its colour, its text or else what it is, and its page, which gives way to a bin under the mouse.
+    private void DrawNotes(DibSurface frame, Palette palette, int? hoveredRow, TextPainter text)
+    {
+        var notes = _view.Annotations.All;
+        if (notes.Count == 0)
+        {
+            if (_view.Annotations.IsListed)
+            {
+                text.Draw(frame.Dc, "No notes in this PDF", ListArea with { Height = Math.Min(ListArea.Height, Scaled(2 * EntryHeight)) }, palette.Muted, DRAW_TEXT_FORMAT.DT_CENTER);
+            }
+
+            return;
+        }
+
+        var selected = _view.Annotations.Selected;
+        for (var (row, last) = Rows.Visible; row <= last; row++)
+        {
+            var (note, bounds) = (notes[row], RowBounds(row));
+            if (row == hoveredRow || note == selected)
+            {
+                frame.Fill(Rectangle.Intersect(bounds, ListArea), palette.Hover);
+            }
+
+            frame.Fill(Rectangle.Intersect(new Rectangle(bounds.X + Scaled(8), bounds.Y + Scaled(8), Scaled(4), bounds.Height - Scaled(16)), ListArea), note.Color);
+            var title = note.Text.AsSpan().TrimStart();
+            var line = title.IndexOf('\n') is >= 0 and var end ? title[..end] : title;
+            var room = Rectangle.FromLTRB(bounds.Left + Scaled(20), bounds.Top, bounds.Right - Scaled(NoteEnd), bounds.Bottom);
+            text.Draw(frame.Dc, line.IsEmpty ? note.Kind.Name() : line.ToString(), room, line.IsEmpty ? palette.Muted : palette.Icon, DRAW_TEXT_FORMAT.DT_LEFT);
+            if (row == hoveredRow && CanDelete(note))
+            {
+                Icons.Draw(ViewCommand.Delete, frame.Pixels(), frame.Size.Width, ListArea, BinOf(row), _dpiScale * 0.85f, palette.Muted);
+            }
+            else
+            {
+                text.Draw(frame.Dc, _view.LabelOf(note.Page), Rectangle.FromLTRB(room.Right, bounds.Top, bounds.Right - Scaled(ScrollReach + Gap), bounds.Bottom), palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
+            }
+        }
+    }
+
+    private bool CanDelete(Annotation note) => note.IsEditable && _view.Annotations.Obstacle == null;
+
+    private Rectangle BinOf(int row)
+    {
+        var bounds = RowBounds(row);
+        return Rectangle.FromLTRB(bounds.Right - Scaled(NoteEnd), bounds.Top, bounds.Right - Scaled(ScrollReach), bounds.Bottom);
     }
 
     private void DrawThumbnails(DibSurface frame, Palette palette, bool darkPages, int? hoveredRow, TextPainter text, List<TileRequest> missing)

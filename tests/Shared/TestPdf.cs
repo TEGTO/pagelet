@@ -192,6 +192,23 @@ internal sealed class TestPdf
         return pdf.Build();
     }
 
+    // One page with annotations as other programs write them: a rectangle, a locked one, a circle, a hidden note, and a
+    // rectangle written straight into the page's list.
+    public static byte[] Annotated()
+    {
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R >>");
+        pdf.Add("<< /Type /Pages /Count 1 /Kids [8 0 R] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add("<< /Type /Annot /Subtype /Square /Rect [100 500 200 600] /C [0 0 1] /F 4 /Contents (Theirs) >>");
+        pdf.Add("<< /Type /Annot /Subtype /Square /Rect [220 500 320 600] /C [0 0 1] /F 132 /Contents (Locked) >>");
+        pdf.Add("<< /Type /Annot /Subtype /Circle /Rect [340 500 440 600] /C [0 0 1] /F 4 /Contents (Circle) >>");
+        pdf.Add("<< /Type /Annot /Subtype /Text /Rect [460 500 480 520] /F 2 /Contents (Hidden) >>");
+        pdf.AddPage("BT /F1 24 Tf 72 700 Td (Annotated) Tj ET", "3 0 R",
+            annotations: "[4 0 R 5 0 R 6 0 R 7 0 R << /Type /Annot /Subtype /Square /Rect [100 300 200 400] /C [0 0 1] /Contents (Inline) >>]");
+        return pdf.Build();
+    }
+
     private static string Picture(string color) =>
         $"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {color.Length + 1} >>\nstream\n{color}>\nendstream";
 

@@ -30,6 +30,9 @@ internal readonly record struct MuPdfView(int Page, float Scale, int Rotation, i
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct MuPdfLetter(int Code, float Left, float Top, float Right, float Bottom);
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct MuPdfAnnotation(int Kind, int Color, float Width, int PointCount);
+
 internal sealed class MuPdfHandle : SafeHandle
 {
     public MuPdfHandle()
@@ -81,20 +84,32 @@ internal static unsafe partial class MuPdf
     [LibraryImport(Library, EntryPoint = "pgl_page_links")]
     public static partial MuPdfStatus PageLinks(MuPdfHandle document, int page, byte* buffer, nuint capacity, out nuint needed);
 
-    [LibraryImport(Library, EntryPoint = "pgl_add_note", StringMarshalling = StringMarshalling.Utf8)]
-    public static partial MuPdfStatus AddNote(MuPdfHandle document, int page, float x, float y, string text);
+    [LibraryImport(Library, EntryPoint = "pgl_annotations")]
+    public static partial MuPdfStatus Annotations(MuPdfHandle document, int page, byte* buffer, nuint capacity, out nuint needed);
 
-    [LibraryImport(Library, EntryPoint = "pgl_add_text_box", StringMarshalling = StringMarshalling.Utf8)]
-    public static partial MuPdfStatus AddTextBox(MuPdfHandle document, int page, float x0, float y0, float x1, float y1, string text);
+    [LibraryImport(Library, EntryPoint = "pgl_begin_edit")]
+    public static partial MuPdfStatus BeginEdit(MuPdfHandle document, int firstPage, int lastPage);
 
-    [LibraryImport(Library, EntryPoint = "pgl_add_arrow")]
-    public static partial MuPdfStatus AddArrow(MuPdfHandle document, int page, float x0, float y0, float x1, float y1);
+    [LibraryImport(Library, EntryPoint = "pgl_end_edit")]
+    public static partial MuPdfStatus EndEdit(MuPdfHandle document, int keep);
 
-    [LibraryImport(Library, EntryPoint = "pgl_add_highlight")]
-    public static partial MuPdfStatus AddHighlight(MuPdfHandle document, int page, float x0, float y0, float x1, float y1);
+    [LibraryImport(Library, EntryPoint = "pgl_add_annotation", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus AddAnnotation(MuPdfHandle document, int page, in MuPdfAnnotation values, float* points, string text);
 
-    [LibraryImport(Library, EntryPoint = "pgl_annotation_count")]
-    public static partial MuPdfStatus AnnotationCount(MuPdfHandle document, int page, out int count);
+    [LibraryImport(Library, EntryPoint = "pgl_change_annotation", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus ChangeAnnotation(MuPdfHandle document, int page, int id, int color, string? text, float* area);
+
+    [LibraryImport(Library, EntryPoint = "pgl_move_annotation")]
+    public static partial MuPdfStatus MoveAnnotation(MuPdfHandle document, int page, int id, float x, float y);
+
+    [LibraryImport(Library, EntryPoint = "pgl_delete_annotation")]
+    public static partial MuPdfStatus DeleteAnnotation(MuPdfHandle document, int page, int id);
+
+    [LibraryImport(Library, EntryPoint = "pgl_edit_state")]
+    public static partial MuPdfStatus EditState(MuPdfHandle document, out int canUndo, out int canRedo);
+
+    [LibraryImport(Library, EntryPoint = "pgl_undo")]
+    public static partial MuPdfStatus Undo(MuPdfHandle document, int redo, out int firstPage, out int lastPage);
 
     [LibraryImport(Library, EntryPoint = "pgl_add_bookmark", StringMarshalling = StringMarshalling.Utf8)]
     public static partial MuPdfStatus AddBookmark(MuPdfHandle document, string group, string title, int page, float y);

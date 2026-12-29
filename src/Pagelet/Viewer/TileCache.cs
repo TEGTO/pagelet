@@ -37,20 +37,20 @@ internal sealed class TileCache(long limit) : IDisposable
         return entry.Image;
     }
 
-    // The same page at the other zoom that shows most of the area, given in points: stretched, it stands in until the
-    // sharp tiles arrive.
+    // The same page as it was before its last change or at another zoom, whichever shows most of the area, given in points:
+    // stretched if need be, it stands in until the wanted tiles arrive.
     public IReadOnlyList<TileImage> StandIns(TileKey page, RectangleF points)
     {
         var best = _tiles.Values
-            .Where(e => e.Image.Key.SameLook(page) && !e.Image.Key.Scale.Equals(page.Scale))
-            .GroupBy(e => e.Image.Key.Scale)
+            .Where(e => e.Image.Key.SameLook(page) && !e.Image.Key.IsUpToDate(page))
+            .GroupBy(e => (e.Image.Key.Scale, e.Image.Key.Edition))
             .OrderByDescending(g => g.Sum(e => Covered(e.Image, points)))
             .ThenByDescending(g => g.Max(e => e.LastFrame))
             .FirstOrDefault();
         return best?.Select(e => Find(e.Image.Key)!).ToList() ?? [];
     }
 
-    public void DropStandIns(TileKey page) => RemoveWhere(k => k.SamePage(page) && !(k.SameLook(page) && k.Scale.Equals(page.Scale)));
+    public void DropStandIns(TileKey page) => RemoveWhere(k => k.SamePage(page) && !k.IsUpToDate(page));
 
     public void Trim()
     {

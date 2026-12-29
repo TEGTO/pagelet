@@ -54,6 +54,32 @@ internal static class Icons
     private static readonly PointF[][] Square = [Box(3.5f, 3.5f, 9, 9)];
     private static readonly PointF[][] Squares = [Box(3.5f, 5.5f, 7, 7), [new(5.5f, 5.5f), new(5.5f, 3.5f), new(12.5f, 3.5f), new(12.5f, 10.5f), new(10.5f, 10.5f)]];
 
+    private static readonly PointF[][] Pencil = [[new(2.5f, 13.5f), new(3.3f, 10.2f), new(11, 2.5f), new(13.5f, 5), new(5.8f, 12.7f), new(2.5f, 13.5f)], [new(9.3f, 4.2f), new(11.8f, 6.7f)]];
+    private static readonly PointF[][] Marker = [[new(5, 7.5f), new(10, 1.5f), new(13, 4), new(8, 10), new(5, 10), new(5, 7.5f)], [new(5, 10), new(3.5f, 11.3f)], [new(2, 14), new(14, 14)]];
+    private static readonly PointF[][] LetterU = [[new(4, 2), new(4, 7), .. Arc(8, 7, 4, 180, 0), new(12, 2)], [new(3, 14), new(13, 14)]];
+    private static readonly PointF[][] LetterS = [[.. Arc(8, 4.9f, 2.9f, -20, -270), .. Arc(8, 10.7f, 2.9f, -90, 160)], [new(2, 7.8f), new(14, 7.8f)]];
+    private static readonly PointF[][] Sheet =
+    [
+        [new(2.5f, 2.5f), new(13.5f, 2.5f), new(13.5f, 9.5f), new(9.5f, 13.5f), new(2.5f, 13.5f), new(2.5f, 2.5f)], [new(13.5f, 9.5f), new(9.5f, 9.5f), new(9.5f, 13.5f)], [new(5, 5.8f), new(11, 5.8f)],
+    ];
+
+    private static readonly PointF[][] Scribble = [[.. Arc(5, 9, 3, 180, 360), .. Arc(11, 9, 3, 180, 0)]];
+    private static readonly PointF[][] LetterT = [Box(1.5f, 2, 13, 12), [new(5, 5.2f), new(11, 5.2f)], [new(8, 5.2f), new(8, 11)]];
+    private static readonly PointF[][] Oblong = [Box(1.5f, 3.5f, 13, 9)];
+    private static readonly PointF[][] Pointer = [[new(3, 13), new(13, 3)], [new(7, 3), new(13, 3), new(13, 9)]];
+    private static readonly PointF[][] Dots = [[new(4, 8), new(4.1f, 8)], [new(8, 8), new(8.1f, 8)], [new(12, 8), new(12.1f, 8)]];
+    private static readonly PointF[][] Bin =
+    [
+        [new(2.5f, 4.5f), new(13.5f, 4.5f)], [new(6, 4.5f), new(6, 2.3f), new(10, 2.3f), new(10, 4.5f)], [new(4, 4.5f), new(4.8f, 14), new(11.2f, 14), new(12, 4.5f)],
+    ];
+
+    private static readonly PointF[][] UndoArrow = [[new(5.5f, 2.5f), new(2.5f, 5.5f), new(5.5f, 8.5f)], [new(2.5f, 5.5f), new(9.5f, 5.5f), .. Arc(9.5f, 9.3f, 3.8f, -90, 90), new(6, 13.1f)]];
+    private static readonly PointF[][] RedoArrow = [.. UndoArrow.Select(line => line.Select(p => new PointF(Side - p.X, p.Y)).ToArray())];
+    private static readonly PointF[][] Disk =
+    [
+        [new(2, 2), new(11, 2), new(14, 5), new(14, 14), new(2, 14), new(2, 2)], [new(5, 2), new(5, 6), new(10, 6), new(10, 2)], [new(4.5f, 14), new(4.5f, 9.5f), new(11.5f, 9.5f), new(11.5f, 14)],
+    ];
+
     private static readonly Dictionary<ViewCommand, PointF[][]> Lines = new()
     {
         [ViewCommand.ZoomOut] = Minus,
@@ -74,6 +100,22 @@ internal static class Icons
         [ViewCommand.ToggleSidebar] = SidePanel,
         [ViewCommand.ShowContents] = List,
         [ViewCommand.ShowThumbnails] = Previews,
+        [ViewCommand.ShowNotes] = Sheet,
+        [ViewCommand.Annotate] = Pencil,
+        [ViewCommand.Highlight] = Marker,
+        [ViewCommand.Underline] = LetterU,
+        [ViewCommand.StrikeOut] = LetterS,
+        [ViewCommand.Note] = Sheet,
+        [ViewCommand.Pen] = Scribble,
+        [ViewCommand.TextBox] = LetterT,
+        [ViewCommand.Rectangle] = Oblong,
+        [ViewCommand.Arrow] = Pointer,
+        [ViewCommand.CustomColor] = Dots,
+        [ViewCommand.EditNote] = Sheet,
+        [ViewCommand.Delete] = Bin,
+        [ViewCommand.Undo] = UndoArrow,
+        [ViewCommand.Redo] = RedoArrow,
+        [ViewCommand.Save] = Disk,
         [ViewCommand.Minimize] = Minus,
         [ViewCommand.Maximize] = Square,
         [ViewCommand.Restore] = Squares,

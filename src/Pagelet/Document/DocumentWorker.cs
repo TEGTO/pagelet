@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Text;
+using Pagelet.Annotations;
 using Pagelet.Navigation;
+using Pagelet.Saving;
 using Pagelet.Search;
 using Pagelet.Selection;
 using Pagelet.Viewer;
@@ -22,6 +24,7 @@ internal sealed class DocumentWorker : IDisposable
         Copy,
         Contents,
         Measure,
+        Annotations,
         Search,
         FreePictures,
     }
@@ -31,6 +34,8 @@ internal sealed class DocumentWorker : IDisposable
     private readonly object _gate = new();
     private readonly Queue<DocumentEvent> _finished = [];
     private readonly IEnumerator<bool>?[] _jobs = new IEnumerator<bool>?[Enum.GetValues<Job>().Length];
+    // Changes to the document come before everything else, in order, and none is ever dropped or interrupted.
+    private readonly Queue<Action<PdfDocument>> _edits = [];
     private readonly Dictionary<int, string> _searchTexts = [];
     private int _searchLetters;
     private List<WorkRequest> _wanted = [];
@@ -38,6 +43,7 @@ internal sealed class DocumentWorker : IDisposable
     private IEnumerator<bool>? _currentJob;
     private bool _interrupted;
     private PdfDocument? _document;
+    private FileWatch? _watch;
     private Action? _notify;
     private bool _stopping;
 
@@ -46,6 +52,9 @@ internal sealed class DocumentWorker : IDisposable
         (_path, _password) = (path, password);
         new Thread(Run, StackBytes) { IsBackground = true, Name = "Document" }.Start();
     }
+
+    // A worker for what the file holds now.
+    public DocumentWorker Reopen() => new(_path, _password);
 
     public bool IsRendering
     {
@@ -115,6 +124,38 @@ internal sealed class DocumentWorker : IDisposable
     // For a document nobody looks at for now. Whatever is wanted later is decoded again.
     public void FreePictures() => Start(Job.FreePictures, DropPictures());
 
+    // Answers with AnnotationsRead for each page and then AnnotationsListed.
+    public void ListAnnotations() => Start(Job.Annotations, FindAnnotations());
+
+    // Answers with PagesEdited or EditFailed. The pages are those the change may touch.
+    public void Edit(int firstPage, int lastPage, Action<PdfDocument> change) => Enqueue(document => TryEdit(() =>
+    {
+        document.Edit(firstPage, lastPage, () => change(document));
+        FinishEdit(document, (firstPage, lastPage), isUndo: false);
+    }));
+
+    // Answers like an edit.
+    public void Undo(bool redo) => Enqueue(document => TryEdit(() => FinishEdit(document, document.Undo(redo), isUndo: true)));
+
+    // Marks the selected text. Answers like an edit.
+    public void Mark(AnnotationKind kind, TextSelection selection, uint color, string text)
+    {
+        Edit(selection.Start.Page, selection.End.Page, document =>
+        {
+            for (var page = selection.Start.Page; page <= selection.End.Page; page++)
+            {
+                PointF[] corners = [.. ReadText(document, page)!.Boxes(selection.On(page)).SelectMany(b => new[] { b.Location, new PointF(b.Right, b.Bottom) })];
+                if (corners.Length > 0)
+                {
+                    document.Add(new NewAnnotation(kind, page, corners, color, Text: text));
+                }
+            }
+        });
+    }
+
+    // Answers with SaveEnded. The document stays open, now with the saved file under it.
+    public void Save() => Enqueue(SaveAndReopen);
+
     public IReadOnlyList<DocumentEvent> Collect()
     {
         lock (_gate)
@@ -163,26 +204,51 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
+    private void Enqueue(Action<PdfDocument> edit)
+    {
+        lock (_gate)
+        {
+            _edits.Enqueue(edit);
+            if (_current != null || _currentJob != null)
+            {
+                _interrupted = true;
+                _document?.CancelRender();
+            }
+
+            Monitor.Pulse(_gate);
+        }
+    }
+
     private void Run()
     {
         try
         {
             // Before opening, or a change made in between would go unnoticed.
             using var watch = new FileWatch(_path, () => Finish(new FileChanged(), isWork: false));
-            using var document = PdfDocument.Open(_path, _password);
+            _watch = watch;
+            var document = PdfDocument.Open(_path, _password);
+            lock (_gate)
+            {
+                _document = document;
+            }
+
             var sizes = new SizeF[document.PageCount];
             document.ReadPageSizes(0, sizes.AsSpan(0, 1));
             Array.Fill(sizes, sizes[0]);
             lock (_gate)
             {
-                _document = document;
-                _jobs[(int)Job.Measure] = Measure(document, sizes);
+                _jobs[(int)Job.Measure] = Measure(sizes);
             }
 
             Finish(new PagesMeasured([.. sizes]));
+            if (Obstacle(document) is { } reason)
+            {
+                Finish(new EditingForbidden(reason));
+            }
+
             while (Next() is { } work)
             {
-                work(document);
+                work(_document!);
             }
         }
         catch (PdfException ex)
@@ -191,12 +257,33 @@ internal sealed class DocumentWorker : IDisposable
         }
         finally
         {
-            // Under the lock: Want and Dispose must not cancel a render in a closed document.
-            lock (_gate)
-            {
-                _document = null;
-            }
+            Replace(null);
         }
+    }
+
+    // Under the lock: Want and Dispose must not cancel a render in a closed document.
+    private void Replace(PdfDocument? document)
+    {
+        lock (_gate)
+        {
+            _document?.Dispose();
+            _document = document;
+        }
+    }
+
+    private string? Obstacle(PdfDocument document)
+    {
+        if (!document.CanAnnotate)
+        {
+            return "The author of this PDF doesn't allow annotations.";
+        }
+
+        if (!document.CanSaveIncrementally)
+        {
+            return "This PDF is damaged, so annotations can't be saved into it.";
+        }
+
+        return File.Exists(_path) && File.GetAttributes(_path).HasFlag(FileAttributes.ReadOnly) ? "This file is read-only, so annotations can't be saved into it." : null;
     }
 
     private Action<PdfDocument>? Next()
@@ -204,7 +291,7 @@ internal sealed class DocumentWorker : IDisposable
         lock (_gate)
         {
             (_current, _currentJob, _interrupted) = (null, null, false);
-            while (!_stopping && _wanted.Count == 0 && Array.TrueForAll(_jobs, j => j == null))
+            while (!_stopping && _edits.Count == 0 && _wanted.Count == 0 && Array.TrueForAll(_jobs, j => j == null))
             {
                 Monitor.Wait(_gate);
             }
@@ -215,6 +302,11 @@ internal sealed class DocumentWorker : IDisposable
             }
 
             _document!.AllowRender(); // under the lock, so a cancel can only come after it
+            if (_edits.TryDequeue(out var edit))
+            {
+                return edit;
+            }
+
             if (_wanted.Count == 0)
             {
                 _currentJob = Array.Find(_jobs, j => j != null)!;
@@ -249,11 +341,11 @@ internal sealed class DocumentWorker : IDisposable
         }
     }
 
-    private IEnumerator<bool> Measure(PdfDocument document, SizeF[] sizes)
+    private IEnumerator<bool> Measure(SizeF[] sizes)
     {
         for (var measured = 1; measured < sizes.Length; measured += MeasuredAtOnce)
         {
-            document.ReadPageSizes(measured, sizes.AsSpan(measured, Math.Min(MeasuredAtOnce, sizes.Length - measured)));
+            _document!.ReadPageSizes(measured, sizes.AsSpan(measured, Math.Min(MeasuredAtOnce, sizes.Length - measured)));
             yield return true;
         }
 
@@ -262,9 +354,9 @@ internal sealed class DocumentWorker : IDisposable
             Finish(new PagesMeasured(sizes));
         }
 
-        if (document.HasPageLabels)
+        if (_document!.HasPageLabels)
         {
-            Finish(new LabelsRead([.. Enumerable.Range(0, document.PageCount).Select(document.PageLabel)]));
+            Finish(new LabelsRead([.. Enumerable.Range(0, sizes.Length).Select(_document.PageLabel)]));
         }
     }
 
@@ -330,6 +422,80 @@ internal sealed class DocumentWorker : IDisposable
         yield break;
     }
 
+    private IEnumerator<bool> FindAnnotations()
+    {
+        var count = _document!.PageCount;
+        for (var page = 0; page < count; page++)
+        {
+            var annotations = ReadAnnotations(_document, page);
+            if (annotations.Length > 0)
+            {
+                Finish(new AnnotationsRead(page, annotations));
+            }
+
+            yield return true;
+        }
+
+        Finish(new AnnotationsListed());
+    }
+
+    private void TryEdit(Action edit)
+    {
+        try
+        {
+            edit();
+        }
+        catch (PdfException ex)
+        {
+            Finish(new EditFailed($"That didn't work: {ex.Message}"));
+        }
+    }
+
+    private void FinishEdit(PdfDocument document, (int First, int Last)? changed, bool isUndo)
+    {
+        var pages = new List<PageRead>();
+        if (changed is var (first, last))
+        {
+            for (var page = first; page <= last; page++)
+            {
+                if (_searchTexts.Remove(page, out var letters))
+                {
+                    _searchLetters -= letters.Length;
+                }
+
+                pages.Add(Read(document, page)!);
+            }
+        }
+
+        var (canUndo, canRedo) = document.EditState;
+        Finish(new PagesEdited([.. pages], canUndo, canRedo, isUndo));
+    }
+
+    private void SaveAndReopen(PdfDocument document)
+    {
+        string? error = null;
+        try
+        {
+            PdfSaver.Save(document, _password);
+            _watch!.Accept();
+            Replace(PdfDocument.Open(_path, _password));
+        }
+        catch (PdfException ex)
+        {
+            error = ex.Message;
+        }
+        catch (IOException)
+        {
+            error = "The file can't be written. It may be open in another program, or the disk may be full.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "Windows doesn't allow writing to this file or its folder.";
+        }
+
+        Finish(new SaveEnded(error == null ? null : $"Not saved. {error}"));
+    }
+
     private IEnumerator<bool> DropPictures()
     {
         _document!.FreePictures();
@@ -370,18 +536,42 @@ internal sealed class DocumentWorker : IDisposable
 
     private void ReadPage(PdfDocument document, int page)
     {
+        if (Read(document, page) is { } read)
+        {
+            Finish(read);
+        }
+    }
+
+    // Null when interrupted.
+    private static PageRead? Read(PdfDocument document, int page)
+    {
         if (ReadText(document, page) is not { } text)
         {
-            return;
+            return null;
         }
 
+        PageLink[] links = [];
         try
         {
-            Finish(new PageRead(page, text, document.ReadPageLinks(page)));
+            links = document.ReadPageLinks(page);
         }
         catch (PdfException)
         {
-            Finish(new PageRead(page, text, []));
+            // The text is still of use.
+        }
+
+        return new PageRead(page, text, links, ReadAnnotations(document, page));
+    }
+
+    private static Annotation[] ReadAnnotations(PdfDocument document, int page)
+    {
+        try
+        {
+            return document.ReadAnnotations(page);
+        }
+        catch (PdfException)
+        {
+            return [];
         }
     }
 

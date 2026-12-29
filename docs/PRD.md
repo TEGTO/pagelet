@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M4: 47 ms with 100 pages, 73 ms with 3,000) |
-| G2 | Private memory, 100-page text PDF open | < 40 MB (M4: 20 MB) |
-| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M4: 71 MB in total; a minimized scan falls from 72 to 18 MB) |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M5: 84 ms with 100 pages, 82 ms with 3,000) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M5: 20 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M5: 71 MB in total; a minimized scan falls from 72 to 19 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
-| G5 | Scroll and zoom | 95% of frames < 16 ms (M4: 3 ms scrolling, 3 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M4: 6.6 MB) |
+| G5 | Scroll and zoom | 95% of frames < 16 ms (M5: 3 ms scrolling, 4 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
+| G6 | Installed size | < 10 MB (M5: 7.0 MB) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -74,7 +74,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - FR-P3: Double-click selects a word, triple-click a line, Shift+click extends, Ctrl+A selects the whole document.
 - FR-P4: A selection can cross pages, and dragging to the window edge scrolls.
 - FR-P5: Ctrl+C copies plain text, joining lines wrapped within a paragraph.
-- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note (the last four come with M5). It goes away on Esc, a click elsewhere, or scrolling.
+- FR-P6: After selecting, a mini toolbar appears beside the text: Copy · Highlight · Underline · Strikeout · Note (only Copy when the file can't be annotated). It goes away on Esc, a click elsewhere, or scrolling.
 
 ### 4.4 Search
 
@@ -101,11 +101,11 @@ F9 shows or hides it; its width and last panel are remembered.
 ### 4.7 Annotations and notes
 
 - FR-A1 tools: **Highlight, Underline, Strikeout** (over text), **Note** (an icon on the page with text), **Pen**, **Text box**, **Rectangle**, **Arrow**.
-- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer.
+- FR-A2: Choosing a tool changes what dragging does until Esc or another click on the tool returns to the normal pointer. The tools are in a second row under the top bar, shown by the pencil button or F6 and whenever a tool is in use.
 - FR-A3: Hovering a note shows its text; clicking opens it for editing. Highlights, underlines and strikeouts can carry note text too.
-- FR-A4: Click an annotation to select it: move (except text markup), change colour, delete with Del.
+- FR-A4: Click an annotation to select it: move (except text markup), change colour, delete with Del. A double click edits a text box.
 - FR-A5: Six preset colours plus the Windows colour dialog; stroke width for pen, rectangle and arrow. The last choice is remembered per tool.
-- FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save.
+- FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save. If the change is off screen, its page is shown.
 - FR-A7: Saved as standard PDF annotations, so other readers show them. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
 
 ### 4.8 Saving
@@ -115,7 +115,7 @@ Option **"Write changes into the PDF"**, on by default.
 - FR-V1 **On**: changes are kept in memory until Ctrl+S. A dot on the tab marks unsaved changes. Closing the tab or window asks Save / Discard / Cancel.
 - FR-V2 **Off**: changes are kept in `%APPDATA%\pagelet` as they are made. The PDF is never touched and nothing is asked on close. They are matched to the PDF by its content, so moving or renaming the file keeps them.
 - FR-V3: Turning the option back on moves changes kept in app data into a PDF on its next save.
-- FR-V4: A save is **incremental**: changes are appended and the original bytes stay as they were. Pagelet writes a temporary file beside the PDF, reopens it to check it, then swaps it in. On any failure the original stays, the changes stay in memory, and the reason is shown.
+- FR-V4: A save is **incremental**: changes are appended and the original bytes stay as they were. Pagelet writes a temporary file beside the PDF, reopens it to check it, then swaps it in. On any failure the original stays, the changes stay in memory, and the reason is shown. If another program has changed the file since it was opened, Pagelet refuses to save over it.
 - FR-V5: Ctrl+Shift+S saves a copy under another name.
 - FR-V6: Read-only files, and PDFs whose permissions forbid annotating, work as in FR-V2, with a one-line notice.
 - FR-V7: A **signed** PDF warns before the first save that other readers may report the document as changed after signing.
@@ -135,7 +135,7 @@ Option **"Write changes into the PDF"**, on by default.
 ## 5. UI
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
-- Top bar: sidebar button · page box · zoom · rotate · annotation tools · search · dark pages · options.
+- Top bar: sidebar button · page box · zoom · rotate · annotate · dark pages · search · options. Annotate opens a row with the tools, colours and widths, undo, redo and save.
 - Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
 - Notices are one line under the top bar, not dialogs. Dialogs are only for questions that could lose data.
@@ -159,7 +159,9 @@ Option **"Write changes into the PDF"**, on by default.
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Alt+Left / Alt+Right | Back / forward |
 | D | Dark pages |
-| F9 / F11 | Sidebar / full screen |
+| F6 / F9 / F11 | Annotation tools / sidebar / full screen |
+| Del | Delete the selected annotation |
+| Ctrl+Enter | Finish typing a note or text box |
 | Esc | Drop the tool, selection or search |
 
 With text selected, H, U, S and N apply to it at once.
@@ -246,8 +248,8 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | M2 ✅ | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
 | M3 ✅ | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
 | M4 ✅ | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
-| M5 | Annotations, notes panel, undo/redo | §4.7, FR-B4 |
-| M6 | Bookmarks, saving, fallbacks | §4.6, §4.8, FR-B2, G7 |
+| M5 ✅ | Annotations, notes panel, undo/redo, saving with Ctrl+S and asking on close | §4.7, FR-B4, FR-V1, FR-V4 |
+| M6 | Bookmarks, saving a copy, app-data storage, signed and damaged files | §4.6, §4.8, FR-B2, G7 |
 | M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |
 
 If a risk check in M1 fails, work stops until a different approach is agreed.

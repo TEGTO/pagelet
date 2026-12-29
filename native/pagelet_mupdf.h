@@ -72,11 +72,43 @@ PGL_API pgl_status pgl_page_letters(pgl_document *document, int page, pgl_letter
 // needed receives the size including the terminator; nothing is written when capacity is smaller.
 PGL_API pgl_status pgl_page_links(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);
 
-PGL_API pgl_status pgl_add_note(pgl_document *document, int page, float x, float y, const char *text);
-PGL_API pgl_status pgl_add_text_box(pgl_document *document, int page, float x0, float y0, float x1, float y1, const char *text);
-PGL_API pgl_status pgl_add_arrow(pgl_document *document, int page, float x0, float y0, float x1, float y1);
-PGL_API pgl_status pgl_add_highlight(pgl_document *document, int page, float x0, float y0, float x1, float y1);
-PGL_API pgl_status pgl_annotation_count(pgl_document *document, int page, int *count);
+typedef enum
+{
+    PGL_OTHER = 0, // shown but not edited: kinds without a tool here, and locked ones
+    PGL_NOTE = 1,
+    PGL_HIGHLIGHT = 2,
+    PGL_UNDERLINE = 3,
+    PGL_STRIKE_OUT = 4,
+    PGL_PEN = 5,
+    PGL_TEXT_BOX = 6,
+    PGL_RECTANGLE = 7,
+    PGL_ARROW = 8,
+} pgl_annotation_kind;
+
+// One line per visible annotation, the topmost last: "id kind color width x0 y0 x1 y1 lines (count x y x y ...)... text".
+// The id stays the same until the document is closed, also through a save. Line breaks in the text are sent as 0x1F.
+PGL_API pgl_status pgl_annotations(pgl_document *document, int page, char *buffer, size_t capacity, size_t *needed);
+
+typedef struct
+{
+    int kind;
+    int color; // 0xRRGGBB
+    float width;
+    int point_count;
+} pgl_annotation;
+
+// Changes belong between begin and end; what lies between is one step for undo. Ending without keep takes them back.
+PGL_API pgl_status pgl_begin_edit(pgl_document *document, int first_page, int last_page);
+PGL_API pgl_status pgl_end_edit(pgl_document *document, int keep);
+// points: the top left corner of a note, the ends of an arrow, the line of a pen, two corners of each marked line or box.
+PGL_API pgl_status pgl_add_annotation(pgl_document *document, int page, const pgl_annotation *values, const float *points, const char *text);
+// -1 and NULL leave the colour, text and area as they are. Only notes, text boxes and rectangles have an area to set.
+PGL_API pgl_status pgl_change_annotation(pgl_document *document, int page, int id, int color, const char *text, const float *area);
+PGL_API pgl_status pgl_move_annotation(pgl_document *document, int page, int id, float dx, float dy);
+PGL_API pgl_status pgl_delete_annotation(pgl_document *document, int page, int id);
+PGL_API pgl_status pgl_edit_state(pgl_document *document, int *can_undo, int *can_redo);
+// The pages are those of the step taken back or done again, or -1 when there was none.
+PGL_API pgl_status pgl_undo(pgl_document *document, int redo, int *first_page, int *last_page);
 
 // Adds an entry under the top-level group in the contents tree, creating the group at the end if it is missing.
 PGL_API pgl_status pgl_add_bookmark(pgl_document *document, const char *group, const char *title, int page, float y);

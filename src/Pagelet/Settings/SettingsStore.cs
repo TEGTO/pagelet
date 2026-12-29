@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pagelet.Annotations;
 
 namespace Pagelet.Settings;
 
@@ -16,6 +17,17 @@ internal static class SettingsStore
         json.WriteBoolean(nameof(AppSettings.ShowSidebar), settings.ShowSidebar);
         json.WriteString(nameof(AppSettings.SidebarPanel), settings.SidebarPanel.ToString());
         json.WriteNumber(nameof(AppSettings.SidebarWidth), settings.SidebarWidth);
+        json.WriteBoolean(nameof(AppSettings.ShowAnnotateBar), settings.ShowAnnotateBar);
+        json.WriteStartObject(nameof(AppSettings.Tools));
+        foreach (var kind in settings.Tools.Kinds)
+        {
+            json.WriteStartObject(kind.ToString());
+            json.WriteNumber(nameof(ToolStyle.Color), settings.Tools[kind].Color & 0xFFFFFF);
+            json.WriteNumber(nameof(ToolStyle.Width), settings.Tools[kind].Width);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndObject();
         json.WriteEndObject();
     });
 
@@ -37,6 +49,29 @@ internal static class SettingsStore
             ShowSidebar = JsonFile.Flag(json, nameof(AppSettings.ShowSidebar)) ?? defaults.ShowSidebar,
             SidebarPanel = JsonFile.Name<SidebarPanel>(json, nameof(AppSettings.SidebarPanel)) ?? defaults.SidebarPanel,
             SidebarWidth = (float)(JsonFile.Number(json, nameof(AppSettings.SidebarWidth)) ?? defaults.SidebarWidth),
+            ShowAnnotateBar = JsonFile.Flag(json, nameof(AppSettings.ShowAnnotateBar)) ?? defaults.ShowAnnotateBar,
+            Tools = ReadTools(json),
         };
+    }
+
+    private static ToolStyles ReadTools(JsonElement json)
+    {
+        var tools = ToolStyles.Default;
+        if (!json.TryGetProperty(nameof(AppSettings.Tools), out var saved) || saved.ValueKind != JsonValueKind.Object)
+        {
+            return tools;
+        }
+
+        foreach (var kind in ToolStyles.Default.Kinds)
+        {
+            if (saved.TryGetProperty(kind.ToString(), out var style) && style.ValueKind == JsonValueKind.Object)
+            {
+                var color = JsonFile.Number(style, nameof(ToolStyle.Color)) is >= 0 and <= 0xFFFFFF and var number ? 0xFF000000 | (uint)number : tools[kind].Color;
+                var width = JsonFile.Number(style, nameof(ToolStyle.Width)) is > 0 and <= 100 and var points ? (float)points : tools[kind].Width;
+                tools = tools.With(kind, new ToolStyle(color, width));
+            }
+        }
+
+        return tools;
     }
 }

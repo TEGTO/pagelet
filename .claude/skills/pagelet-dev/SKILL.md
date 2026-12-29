@@ -31,8 +31,10 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 - A changed file (`FileWatch`) opens in a second `DocumentView` that replaces the old one once it is readable.
 - `App/SingleInstance`: a second copy hands its paths to the first and exits. `PAGELET_HOME` gives a copy its own settings, logs and instance; anything that starts the exe in a test or script must set it.
 - `Selection/`, `Search/`, `Navigation/`: `PageText` (letters and boxes of a page), `TextMatcher`, `SearchResults`, `History` are plain logic; `TextLayer` ties them to one document. `PagePointer` decides between selecting and moving the page.
-- The worker serves requests (`Want`) first; long jobs (copy, measure, search) are iterators that run one small step at a time in between and repeat a step that was interrupted.
-- Only addresses that pass `PageLink.IsSafe` may reach `Shell.OpenInBrowser`. Tests must not open a browser or touch the user's clipboard: `MainWindow` gets both as `WindowActions`.
+- Changes to a document go through `DocumentWorker.Edit`: a queue of its own, served before everything else and never interrupted. Each is one step of MuPDF's journal, which is the undo history. `AnnotationLayer` ties annotations to one document.
+- An edited page raises `TileKey.Edition`; its old picture stays on screen until the new one is ready.
+- The worker serves requests (`Want`) next; long jobs (copy, measure, search) are iterators that run one small step at a time in between and repeat a step that was interrupted.
+- Only addresses that pass `PageLink.IsSafe` may reach `Shell.OpenInBrowser`. Tests must not open a browser or a dialog or touch the user's clipboard: `MainWindow` gets them as `WindowActions`.
 - `dark_paper` in `native/page_render.c` must match `Palette.DarkPaper`.
 - Saving never touches the original until a verified copy replaces it (`Saving/PdfSaver.cs`).
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).
@@ -47,7 +49,7 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 dotnet build Pagelet.slnx                             # must be zero warnings
 dotnet run --project src/Pagelet -- file.pdf
 dotnet test tests/Pagelet.Tests
-dotnet test tests/Pagelet.Integration.Tests
+dotnet test tests/Pagelet.Integration.Tests          # window tests want the foreground: one run at a time
 ./coverage.sh                                         # fails below 80%
 
 ./publish.sh                                          # build, tests, AOT publish, footprint budgets

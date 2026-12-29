@@ -7,7 +7,7 @@ param(
     [string[]]$Pdf = @('text-100.pdf', 'text-3000.pdf'),
     [int]$Runs = 5,
     [int]$SettleSeconds = 2,
-    [string]$Okular = "$env:LOCALAPPDATA\Programs\Okular\bin\okular.exe",
+    [string]$Okular = "$env:ProgramFiles\Okular\bin\okular.exe",
     [string]$Sumatra = "$env:LOCALAPPDATA\SumatraPDF\SumatraPDF.exe"
 )
 
