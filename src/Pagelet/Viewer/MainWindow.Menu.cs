@@ -135,7 +135,7 @@ internal sealed partial class MainWindow
         var canAnnotate = view.Annotations.Obstacle == null;
         if (canAnnotate && view.Annotations.Selected is { IsEditable: true })
         {
-            return [Item("Edit text", string.Empty, ViewCommand.EditNote), Item("Delete", "Del", ViewCommand.Delete)];
+            return [Item(IsOthers(view.Annotations.Selected) ? "Add your note" : "Edit text", string.Empty, ViewCommand.EditNote), Item("Delete", "Del", ViewCommand.Delete)];
         }
 
         if (at is { } point && view.Text.LinkAt(point) is { } link)

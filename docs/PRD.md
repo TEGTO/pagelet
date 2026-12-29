@@ -116,6 +116,7 @@ F9 shows or hides it; its width and last panel are remembered.
 - FR-A6: Ctrl+Z / Ctrl+Y undo and redo annotation and bookmark changes, back to the last save. If the change is off screen, its page is shown.
 - FR-A6a: A button beside them discards all unsaved changes at once. What was saved stays, and Ctrl+Y still brings the rest back.
 - FR-A7: Saved as standard PDF annotations, so other readers show them, with an author. As in Okular that is the full name of the Windows account (or its sign-in name) unless another one is set in the options. Supported annotations made in other readers can be edited and deleted too; other kinds are shown and left alone.
+- FR-A7a: Nobody's name goes over a text they did not write: the text of an annotation with another author can be read, not changed. Adding a note to it makes a separate note with your own name in the margin beside it. Without an author the text can be changed.
 
 ### 4.8 Saving
 

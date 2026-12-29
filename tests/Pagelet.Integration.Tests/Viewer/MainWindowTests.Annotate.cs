@@ -704,6 +704,63 @@ public sealed partial class MainWindowTests
         Assert.That(Notes.On(0)[0].Author, Is.Not.Empty.And.EqualTo(Account.Name));
     }
 
+    [Test]
+    public void NoteOnAnAnnotationOfSomeoneElse_IsASeparateOneWithTheOwnName()
+    {
+        Open(TestPdf.Annotated());
+        PumpUntil(() => Notes.On(0).Length > 0);
+        var theirs = Notes.On(0).Single(a => a.Author == "Ann");
+        var count = Notes.On(0).Length;
+        var edge = OnPage(0, theirs.Area.Left, theirs.Area.Top + 40);
+
+        Drag(edge, edge);
+        Click(ViewCommand.EditNote);
+        Type("Mine");
+        Click(ViewCommand.CloseNote);
+        WaitForNotes(count + 1);
+        Drag(edge, edge);
+        Click(ViewCommand.EditNote);
+        Type(" too");
+        Click(ViewCommand.CloseNote);
+        PumpUntil(() => Notes.On(0).Any(a => a.Text == "Mine too"));
+
+        var mine = Notes.On(0).Single(a => a.Kind == AnnotationKind.Note);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Notes.On(0).Single(a => a.Author == "Ann").Text, Is.EqualTo("Theirs"));
+            Assert.That(mine.Author, Is.EqualTo(Account.Name));
+            Assert.That(mine.Area.Left, Is.GreaterThan(theirs.Area.Right));
+            Assert.That(Notes.On(0), Has.Length.EqualTo(count + 1));
+        }
+    }
+
+    [Test]
+    public void NoteOfSomeoneElse_Clicked_IsOnlyShown()
+    {
+        OpenArticle();
+        Key('N');
+        Drag(OnPage(0, 400, 300), OnPage(0, 400, 300));
+        Type("First");
+        Click(ViewCommand.CloseNote);
+        WaitForNotes(1);
+        Key((int)VkEscape);
+        Click(ViewCommand.Options);
+        Click(ViewCommand.EditAuthor);
+        Type("Bob");
+        _ = SendMessageW(Editor, WmKeyDown, VkReturn, 0);
+        Key((int)VkEscape);
+        var icon = OnPage(0, 410, 310);
+
+        Drag(icon, icon);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Notes.Selected?.Text, Is.EqualTo("First"));
+            Assert.That(_window.BarItems.Select(i => i.Command), Has.None.EqualTo(ViewCommand.CloseNote));
+            Assert.That(_window.BarItems.Single(i => i.Command == ViewCommand.EditNote).Tip, Is.EqualTo("Add your note"));
+        }
+    }
+
     private void AddRectangle()
     {
         Key('R');

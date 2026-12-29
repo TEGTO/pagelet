@@ -892,7 +892,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         else if (annotation != null)
         {
             view.Annotations.Select(annotation);
-            if (view.Annotations.Obstacle == null && (annotation.Kind == AnnotationKind.Note || annotation == view.Annotations.NoteMarkAt(OnPageArea(at), _dpiScale) || (annotation.Kind == AnnotationKind.TextBox && (wasSelected || _tool?.Kind == AnnotationKind.TextBox))))
+            if (view.Annotations.Obstacle == null && !IsOthers(annotation) && (annotation.Kind == AnnotationKind.Note || annotation == view.Annotations.NoteMarkAt(OnPageArea(at), _dpiScale) || (annotation.Kind == AnnotationKind.TextBox && (wasSelected || _tool?.Kind == AnnotationKind.TextBox))))
             {
                 EditText(view, annotation);
             }

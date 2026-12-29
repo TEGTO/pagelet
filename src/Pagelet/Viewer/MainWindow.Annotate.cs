@@ -23,6 +23,10 @@ internal sealed unsafe partial class MainWindow
 
     // Closed once the worker has answered. True after a save, false while an edit is still on its way.
     private readonly Dictionary<DocumentView, bool> _closing = [];
+    // In points; the size is that of the icon.
+    private const float NoteSize = 20;
+    private const float NoteGap = 4;
+
     private bool _closesWindow;
     private Tool? _tool;
     private TextEditing? _editing;
@@ -55,6 +59,9 @@ internal sealed unsafe partial class MainWindow
     }
 
     private string Author => _settings.Author.Length > 0 ? _settings.Author : Account.Name;
+
+    // Its text would go on under the name of who made it. Without a name nobody is misquoted.
+    private bool IsOthers(Annotation? annotation) => annotation is { Author.Length: > 0 } && annotation.Author != Author;
 
     private IReadOnlyList<BarItem> EditorItems => _editing is { Note: not null } ? [new(ViewCommand.CloseNote, NoteCard.Close(EditorFrame(_editing), _dpiScale), "Close (Ctrl+Enter)")] : [];
 
@@ -90,7 +97,8 @@ internal sealed unsafe partial class MainWindow
             }
 
             var origin = PageArea().Location;
-            return [.. items.Select(i => i with { Bounds = i.Bounds with { X = i.Bounds.X + origin.X, Y = i.Bounds.Y + origin.Y } })];
+            var isOthers = _selectionBar == null && IsOthers(view.Annotations.Selected);
+            return [.. items.Select(i => i with { Bounds = i.Bounds with { X = i.Bounds.X + origin.X, Y = i.Bounds.Y + origin.Y }, Tip = isOthers && i.Command == ViewCommand.EditNote ? "Add your note" : i.Tip })];
         }
     }
 
@@ -154,7 +162,15 @@ internal sealed unsafe partial class MainWindow
 
                 return true;
             case ViewCommand.EditNote when selected != null:
-                EditText(view, selected);
+                if (IsOthers(selected))
+                {
+                    AddNoteBeside(view, selected);
+                }
+                else
+                {
+                    EditText(view, selected);
+                }
+
                 return true;
             case ViewCommand.Delete when selected != null:
                 view.Annotations.Delete(selected);
@@ -317,13 +333,7 @@ internal sealed unsafe partial class MainWindow
         {
             case AnnotationKind.Note:
                 view.Annotations.DropDraft();
-                EditText(view, draft.Page, new RectangleF(draft.Start, SizeF.Empty), new NoteLook(draft.Tool.Style.Color, Author), string.Empty, text =>
-                {
-                    if (text.Length > 0)
-                    {
-                        view.Annotations.Add(new NewAnnotation(AnnotationKind.Note, draft.Page, [draft.Start], draft.Tool.Style.Color, Text: text));
-                    }
-                });
+                AddNote(view, draft.Page, draft.Start, draft.Tool.Style.Color);
                 break;
             case AnnotationKind.TextBox:
                 view.Annotations.DropDraft();
@@ -345,6 +355,42 @@ internal sealed unsafe partial class MainWindow
 
                 break;
         }
+    }
+
+    private void AddNote(DocumentView view, int page, PointF at, uint color) =>
+        EditText(view, page, new RectangleF(at, SizeF.Empty), new NoteLook(color, Author), string.Empty, text =>
+        {
+            if (text.Length > 0)
+            {
+                view.Annotations.Add(new NewAnnotation(AnnotationKind.Note, page, [at], color, Text: text));
+            }
+        });
+
+    // In the margin where the line ends, or the one that is already there from last time.
+    private void AddNoteBeside(DocumentView view, Annotation theirs)
+    {
+        var (text, page) = (view.Text.TextOf(theirs.Page), view.Viewport.UnturnedSize(theirs.Page));
+        var end = theirs.Kind.IsTextMarkup() && theirs.Lines is [.., var last] ? RectangleF.FromLTRB(last[0].X, last[0].Y, last[1].X, last[1].Y) : theirs.Area;
+        var line = theirs.Kind.IsTextMarkup() ? text.Boxes(text.LineAt(new PointF(end.Right - 1, end.Top + (end.Height / 2)))) : [];
+        var right = line.Select(b => b.Right).Append(end.Right).Max() + NoteGap;
+        var at = new PointF(Math.Clamp(right, 0, page.Width - NoteSize), Math.Clamp(end.Top, 0, page.Height - NoteSize));
+        while (Array.Find(view.Annotations.On(theirs.Page), a => a.Kind == AnnotationKind.Note && a.Area.Contains(at.X + (NoteSize / 2), at.Y + (NoteSize / 2))) is { } there)
+        {
+            if (!IsOthers(there))
+            {
+                EditText(view, there);
+                return;
+            }
+
+            if (there.Area.Bottom + NoteGap > page.Height - NoteSize)
+            {
+                break;
+            }
+
+            at.Y = there.Area.Bottom + NoteGap;
+        }
+
+        AddNote(view, theirs.Page, at, _settings.Tools[AnnotationKind.Note].Color);
     }
 
     // A click makes one of the usual size.
@@ -536,7 +582,7 @@ internal sealed unsafe partial class MainWindow
                 frame.Fill(box, _palette.Field);
             }
         }
-        else if (_hover.Annotation is { Text.Length: > 0, Kind: not AnnotationKind.TextBox } hovered && hovered != view.Annotations.Selected)
+        else if (_hover.Annotation is { Text.Length: > 0, Kind: not AnnotationKind.TextBox } hovered && (hovered != view.Annotations.Selected || IsOthers(hovered)))
         {
             DrawBubble(frame, area, view, hovered);
         }
@@ -558,6 +604,11 @@ internal sealed unsafe partial class MainWindow
         var size = NoteCard.SizeFor(annotation.Text, look.Author, frame.Dc, area.Size, _dpiScale, _text);
         var target = view.Viewport.ToScreen(annotation.Page, annotation.Area);
         target.Offset(area.Location);
+        if (annotation == view.Annotations.Selected && SelectionBarBounds is { } bar)
+        {
+            target = Rectangle.Union(target, bar);
+        }
+
         var card = Beside(target, area, size);
         NoteCard.Draw(frame, area, card, look.Color, look.Author, _dpiScale, _text);
         _text.DrawLines(frame.Dc, annotation.Text, Rectangle.Intersect(NoteCard.Body(card, _dpiScale), area), NoteCard.On(_palette, look.Color).Icon);
