@@ -293,7 +293,7 @@ public sealed partial class MainWindowTests
     }
 
     [TestCase(nameof(SaveChoice.Cancel), 1, 0)]
-    [TestCase(nameof(SaveChoice.Discard), 0, 0)]
+    [TestCase(nameof(SaveChoice.Other), 0, 0)]
     [TestCase(nameof(SaveChoice.Save), 0, 1)]
     public void CloseTab_UnsavedChanges_AsksWhatToDo(string answer, int tabsLeft, int saved)
     {
@@ -306,7 +306,7 @@ public sealed partial class MainWindowTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(_asked, Is.EqualTo(["a.pdf"]));
+            Assert.That(_asked, Is.EqualTo(["Save the changes to a.pdf?"]));
             Assert.That(SavedKinds(), Has.Length.EqualTo(saved));
         }
     }
@@ -327,7 +327,7 @@ public sealed partial class MainWindowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That((cancelled, stillThere), Is.EqualTo(((nint)0, true)));
-            Assert.That(_asked, Is.EqualTo(["a.pdf", "a.pdf"]));
+            Assert.That(_asked, Is.EqualTo(["Save the changes to a.pdf?", "Save the changes to a.pdf?"]));
             Assert.That(SavedKinds(), Has.Length.EqualTo(1));
         }
     }
@@ -369,43 +369,16 @@ public sealed partial class MainWindowTests
     }
 
     [Test]
-    public void ReadOnlyFile_Tool_IsRefusedWithTheReason()
-    {
-        File.SetAttributes(_folder.Write("a.pdf", TestPdf.Annotated()), FileAttributes.ReadOnly);
-        try
-        {
-            _window.Open(FilePath);
-            _window.Show();
-            PumpUntil(() => _window.View!.IsSettled && Notes.Obstacle != null);
-            var edge = OnPage(0, 100, 240);
-            Drag(edge, OnPage(0, 150, 240));
-            Drag(edge, edge);
-            var popup = _window.SelectionBarBounds;
-            Key('P');
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(_window.ActiveTool, Is.Null);
-                Assert.That(_window.View!.Notice, Does.Contain("read-only"));
-                Assert.That(PagePixels().Distinct().Count(), Is.GreaterThan(3));
-                Assert.That(popup, Is.Null);
-                Assert.That(Notes.HasChanges, Is.False);
-            }
-        }
-        finally
-        {
-            File.SetAttributes(FilePath, FileAttributes.Normal);
-        }
-    }
-
-    [Test]
     public void NotesPanel_ClickAndBin_JumpsSelectsAndDeletes()
     {
         var path = _folder.Write("a.pdf", TestPdf.WithPages(30));
         using (var document = PdfDocument.Open(path))
         {
-            document.Add(new NewAnnotation(AnnotationKind.Note, 20, [new PointF(100, 100)], ToolStyles.Yellow, Text: "Far away"));
-            document.Add(new NewAnnotation(AnnotationKind.Rectangle, 2, [new PointF(100, 100), new PointF(200, 200)], ToolStyles.Red, 2));
+            document.Edit(2, 20, () =>
+            {
+                document.Add(new NewAnnotation(AnnotationKind.Note, 20, [new PointF(100, 100)], ToolStyles.Yellow, Text: "Far away"));
+                document.Add(new NewAnnotation(AnnotationKind.Rectangle, 2, [new PointF(100, 100), new PointF(200, 200)], ToolStyles.Red, 2));
+            });
             Pagelet.Saving.PdfSaver.Save(document);
         }
 

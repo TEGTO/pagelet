@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using Pagelet.Document;
 using Pagelet.Navigation;
+using Pagelet.Saving;
 using Pagelet.Search;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
@@ -258,7 +259,7 @@ public sealed class DocumentWorkerTests
     [TestCase("secret", false)]
     public void Open_ProtectedFile_NeedsTheRightPassword(string? password, bool needed)
     {
-        using var worker = new DocumentWorker(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256.pdf"), password);
+        using var worker = new DocumentWorker(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pdfs", "aes256.pdf"), new ChangeStore(_folder.Path), password);
 
         var first = CollectUntil<DocumentEvent>(worker)[0];
 
@@ -276,7 +277,7 @@ public sealed class DocumentWorkerTests
         Assert.That(CollectUntil<FileChanged>(worker).OfType<FileChanged>().Count(), Is.EqualTo(1));
     }
 
-    private DocumentWorker Open(byte[] pdf) => new(_folder.Write("a.pdf", pdf));
+    private DocumentWorker Open(byte[] pdf) => new(_folder.Write("a.pdf", pdf), new ChangeStore(_folder.Path));
 
     private static TileRequest Request(TileKey key) => new(key, new Rectangle(0, 0, 612, 792));
 

@@ -34,12 +34,12 @@ public sealed class SettingsStoreTests
     {
         var pen = new ToolStyle(0xFF123456, 4);
 
-        SettingsStore.Save(_path, new AppSettings { ShowAnnotateBar = true, Tools = ToolStyles.Default.With(AnnotationKind.Pen, pen) });
+        SettingsStore.Save(_path, new AppSettings { ShowAnnotateBar = true, WriteIntoPdf = false, Tools = ToolStyles.Default.With(AnnotationKind.Pen, pen) });
 
         var loaded = SettingsStore.Load(_path).Settings;
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(loaded.ShowAnnotateBar, Is.True);
+            Assert.That((loaded.ShowAnnotateBar, loaded.WriteIntoPdf), Is.EqualTo((true, false)));
             Assert.That(loaded.Tools[AnnotationKind.Pen], Is.EqualTo(pen));
             Assert.That(loaded.Tools[AnnotationKind.Arrow], Is.EqualTo(ToolStyles.Default[AnnotationKind.Arrow]));
         }

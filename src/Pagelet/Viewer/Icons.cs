@@ -54,6 +54,7 @@ internal static class Icons
     private static readonly PointF[][] Square = [Box(3.5f, 3.5f, 9, 9)];
     private static readonly PointF[][] Squares = [Box(3.5f, 5.5f, 7, 7), [new(5.5f, 5.5f), new(5.5f, 3.5f), new(12.5f, 3.5f), new(12.5f, 10.5f), new(10.5f, 10.5f)]];
 
+    private static readonly PointF[][] Ribbon = [[new(4, 2), new(12, 2), new(12, 14), new(8, 10.5f), new(4, 14), new(4, 2)]];
     private static readonly PointF[][] Pencil = [[new(2.5f, 13.5f), new(3.3f, 10.2f), new(11, 2.5f), new(13.5f, 5), new(5.8f, 12.7f), new(2.5f, 13.5f)], [new(9.3f, 4.2f), new(11.8f, 6.7f)]];
     private static readonly PointF[][] Marker = [[new(5, 7.5f), new(10, 1.5f), new(13, 4), new(8, 10), new(5, 10), new(5, 7.5f)], [new(5, 10), new(3.5f, 11.3f)], [new(2, 14), new(14, 14)]];
     private static readonly PointF[][] LetterU = [[new(4, 2), new(4, 7), .. Arc(8, 7, 4, 180, 0), new(12, 2)], [new(3, 14), new(13, 14)]];
@@ -100,6 +101,8 @@ internal static class Icons
         [ViewCommand.ToggleSidebar] = SidePanel,
         [ViewCommand.ShowContents] = List,
         [ViewCommand.ShowThumbnails] = Previews,
+        [ViewCommand.ShowBookmarks] = Ribbon,
+        [ViewCommand.RenameBookmark] = Pencil,
         [ViewCommand.ShowNotes] = Sheet,
         [ViewCommand.Annotate] = Pencil,
         [ViewCommand.Highlight] = Marker,

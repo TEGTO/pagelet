@@ -3,6 +3,7 @@ using System.Globalization;
 using Pagelet.Annotations;
 using Pagelet.Native;
 using Pagelet.Navigation;
+using Pagelet.Saving;
 using Pagelet.Settings;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -16,7 +17,7 @@ namespace Pagelet.Viewer;
 // What the window does outside itself.
 internal sealed record WindowActions(Action<AppSettings> SaveSettings, Action<string> OpenAddress, Action<string> CopyText,
     Func<string, DocumentState?> RecallDocument, Action<IReadOnlyList<(string Path, DocumentState State)>> KeepStates,
-    Func<HWND, string, SaveChoice> AskToSave, Func<HWND, uint, uint?> PickColor);
+    Func<HWND, SaveQuestion, SaveChoice> AskToSave, Func<HWND, string, string?> PickCopy, Func<HWND, uint, uint?> PickColor, ChangeStore Changes);
 
 // What the mouse is over, and how its cursor looks there. A tab's close button also counts as its tab.
 internal readonly record struct Hover(ViewCommand? Command, int? Tab, int? SidebarRow, PointerShape Shape, string? Address, bool OnSelectionBar, Annotation? Annotation);
@@ -58,6 +59,8 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private DibSurface? _frame;
     private InlineEdit? _edit;
     private Action<string> _acceptEdit = _ => { };
+    private InlineEdit? _rename;
+    private Action<string> _acceptRename = _ => { };
     private InlineEdit? _search;
     private bool _matchCase;
     private int _searchFrom;
@@ -117,6 +120,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         EndEditing(accept: false);
         DropFinishedEditors();
         _edit?.Dispose();
+        _rename?.Dispose();
         _search?.Dispose();
         _password?.Dispose();
         foreach (var view in _tabs.Concat(_successors.Values))
@@ -226,7 +230,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         switch (command)
         {
             case ViewCommand.Open:
-                if (OpenDialog.AskForPdf(Handle) is { } path)
+                if (FileDialog.AskForPdf(Handle) is { } path)
                 {
                     Open(path);
                 }
@@ -243,6 +247,9 @@ internal sealed unsafe partial class MainWindow : IDisposable
                 return;
             case ViewCommand.ShowThumbnails:
                 Change(_settings with { SidebarPanel = SidebarPanel.Thumbnails });
+                return;
+            case ViewCommand.ShowBookmarks:
+                Change(_settings with { SidebarPanel = SidebarPanel.Bookmarks });
                 return;
             case ViewCommand.ShowNotes:
                 Change(_settings with { SidebarPanel = SidebarPanel.Notes });
@@ -433,6 +440,40 @@ internal sealed unsafe partial class MainWindow : IDisposable
         _edit.Place(BarItems.First(i => i.Command == field).Bounds, _text);
     }
 
+    private void Rename(DocumentView view, Bookmark bookmark, Rectangle field)
+    {
+        _rename ??= new InlineEdit(Handle, PInvoke.ES_LEFT, RenameKey, lostFocus: () => _rename!.Hide());
+        _acceptRename = title =>
+        {
+            if (title.Length > 0 && title != bookmark.Title)
+            {
+                view.Annotations.Edit(bookmark.Page, d => d.RenameBookmark(bookmark.Id, title));
+            }
+        };
+        _rename.Text = bookmark.Title;
+        _rename.Place(field, _text);
+        _rename.Show();
+    }
+
+    // Enter accepts; Esc or a click elsewhere gives up.
+    private bool RenameKey(int key)
+    {
+        if (key != VkReturn && KeyMap.Find(key, ctrl: false, shift: false) != ViewCommand.Cancel)
+        {
+            return RunWindowKey(key);
+        }
+
+        var title = _rename!.Text.Trim();
+        _rename.Hide();
+        if (key == VkReturn)
+        {
+            _acceptRename(title);
+        }
+
+        Redraw();
+        return true;
+    }
+
     private void HideEdit()
     {
         if (_edit is { IsVisible: true })
@@ -466,7 +507,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
     private bool RunWindowKey(int key)
     {
         var command = KeyMap.Find(key, IsDown(VkControl), IsDown(VkShift));
-        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save))
+        if (command is not (ViewCommand.Open or ViewCommand.CloseTab or ViewCommand.NextTab or ViewCommand.PreviousTab or ViewCommand.ToggleSidebar or ViewCommand.FullScreen or ViewCommand.Save or ViewCommand.SaveCopy))
         {
             return false;
         }
@@ -475,7 +516,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         return true;
     }
 
-    private InlineEdit? EditAt(LPARAM handle) => Array.Find([_search, _edit, _password, _editing?.Editor], e => e?.Handle.Value == (void*)handle.Value);
+    private InlineEdit? EditAt(LPARAM handle) => Array.Find([_search, _edit, _rename, _password, _editing?.Editor], e => e?.Handle.Value == (void*)handle.Value);
 
     private void OpenSearch(Viewport viewport)
     {
@@ -546,6 +587,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
         var isZoom = (keys & MkControl) != 0;
         if (!isZoom && !horizontal && Sidebar is { } sidebar && SidebarArea.Contains(at))
         {
+            _rename?.Hide();
             sidebar.Rows.ScrollTo(sidebar.Rows.Y - (delta * WheelStep * _dpiScale / WheelNotch));
         }
         else if (isZoom)
@@ -645,6 +687,10 @@ internal sealed unsafe partial class MainWindow : IDisposable
             _drag = Drag.SidebarThumb;
             JumpToThumb(sidebar.ScrollBar, at.Y - sidebar.ListArea.Top, sidebar.Rows.ScrollTo);
             (_dragStart, _dragY) = (at, sidebar.ScrollBar.ThumbStart);
+        }
+        else if (sidebar.RenameAt(at) is var (bookmark, field))
+        {
+            Rename(_view!, bookmark, field);
         }
         else
         {
@@ -891,6 +937,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
             return;
         }
 
+        _rename?.Hide();
         _view?.Viewport.Resize(PageArea().Size, PixelsPerPoint);
         LayoutBar();
         PlaceEditor();
@@ -1016,7 +1063,7 @@ internal sealed unsafe partial class MainWindow : IDisposable
 
         if (!_isFullScreen)
         {
-            var titles = _tabs.ConvertAll(t => (t.Annotations.HasChanges ? "\u25CF " : string.Empty) + Path.GetFileName(t.Path));
+            var titles = _tabs.ConvertAll(t => (t.Annotations.CanSave ? "\u25CF " : string.Empty) + Path.GetFileName(t.Path));
             TitleBar.Draw(frame, _dpiScale, _palette, new TitleBarState(titles, ActiveTab, IsMaximized, _hover.Command, _hover.Tab), _text);
         }
 

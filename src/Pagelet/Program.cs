@@ -3,6 +3,7 @@ using Pagelet.Document;
 using Pagelet.Logging;
 using Pagelet.Native;
 using Pagelet.Navigation;
+using Pagelet.Saving;
 using Pagelet.Settings;
 using Pagelet.Viewer;
 using Windows.Win32;
@@ -22,7 +23,6 @@ internal static class Program
 #else
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Warning, DateTime.Now);
 #endif
-        // Before anything else: the document opens while the window is being created.
         string[] paths = [.. args.Select(Path.GetFullPath)];
         using var instance = SingleInstance.Claim(AppPaths.InstanceName, paths, AnswerTime);
         if (instance == null)
@@ -30,14 +30,15 @@ internal static class Program
             return 0;
         }
 
-        // Only the last one: it is the tab on screen.
-        var worker = paths.Length == 0 ? null : new DocumentWorker(paths[^1]);
-
         var (settings, warning) = SettingsStore.Load(AppPaths.SettingsFile);
         if (warning != null)
         {
             log.Warning(warning);
         }
+
+        // Before anything slow: the document opens while the window is being created. Only the last one: it is the tab on screen.
+        var changes = new ChangeStore(AppPaths.ChangesDirectory) { IsPreferred = !settings.WriteIntoPdf };
+        var worker = paths.Length == 0 ? null : new DocumentWorker(paths[^1], changes);
 
         var (recent, unreadable) = RecentDocuments.Load(AppPaths.RecentDocumentsFile);
         if (unreadable != null)
@@ -46,7 +47,7 @@ internal static class Program
         }
 
         using var window = new MainWindow(settings, new WindowActions(
-            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep, SaveDialog.Ask, ColorDialog.Ask));
+            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep, SaveDialog.Ask, FileDialog.AskForCopy, ColorDialog.Ask, changes));
         for (var i = 0; i < paths.Length; i++)
         {
             window.Open(paths[i], i == paths.Length - 1 ? worker : null);

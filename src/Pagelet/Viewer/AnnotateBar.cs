@@ -5,7 +5,7 @@ using Pagelet.Native;
 namespace Pagelet.Viewer;
 
 // Style is that of the tool or of the selected annotation, if there is either.
-internal sealed record AnnotateBarState(AnnotationKind? Tool, bool HasColors, ToolStyle Style, bool CanUndo, bool CanRedo, ViewCommand? Hovered);
+internal sealed record AnnotateBarState(AnnotationKind? Tool, bool HasColors, ToolStyle Style, bool CanUndo, bool CanRedo, bool CanSave, ViewCommand? Hovered);
 
 // The second strip above the pages: tools, then how the chosen one draws. Sizes are for 96 dpi and scale with the window.
 internal static class AnnotateBar
@@ -88,7 +88,8 @@ internal static class AnnotateBar
         {
             var isEnabled = command switch
             {
-                ViewCommand.Undo or ViewCommand.Save => state.CanUndo,
+                ViewCommand.Undo => state.CanUndo,
+                ViewCommand.Save => state.CanSave,
                 ViewCommand.Redo => state.CanRedo,
                 _ => true,
             };

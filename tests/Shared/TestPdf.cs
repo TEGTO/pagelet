@@ -38,6 +38,18 @@ internal sealed class TestPdf
         return pdf.Build();
     }
 
+    // One page with a signature field, filled in or still empty.
+    public static byte[] WithSignature(bool isSigned)
+    {
+        var pdf = new TestPdf();
+        pdf.Add("<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 1 /Fields [4 0 R] >> >>");
+        pdf.Add("<< /Type /Pages /Count 1 /Kids [5 0 R] >>");
+        pdf.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        pdf.Add($"<< /FT /Sig /T (Signature){(isSigned ? " /V << /Type /Sig /Filter /Adobe.PPKLite /Contents <00> /ByteRange [0 0 0 0] >>" : "")} >>");
+        pdf.AddPage("BT /F1 24 Tf 72 700 Td (Signed) Tj ET", "3 0 R");
+        return pdf.Build();
+    }
+
     // A page of text per page, with a magenta band at the top of the first one: the comparison script waits for that colour.
     public static byte[] ForBenchmark(int count)
     {

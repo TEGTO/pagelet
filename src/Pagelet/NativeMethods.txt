@@ -47,6 +47,7 @@ GetMessage
 GetModuleHandle
 GetMonitorInfo
 GetOpenFileName
+GetSaveFileName
 GetStockObject
 GetSystemMetricsForDpi
 GetTextExtentPoint32W

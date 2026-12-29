@@ -13,6 +13,7 @@ internal enum SidebarPanel
 {
     Contents,
     Thumbnails,
+    Bookmarks,
     Notes,
 }
 
@@ -28,6 +29,9 @@ internal sealed record AppSettings
 
     // At 96 dpi.
     public float SidebarWidth { get; init; } = 240;
+
+    // Otherwise annotations and bookmarks are kept in app data and no PDF is ever written to.
+    public bool WriteIntoPdf { get; init; } = true;
 
     public bool ShowAnnotateBar { get; init; }
 

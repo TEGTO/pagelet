@@ -55,7 +55,7 @@ internal static unsafe partial class MuPdf
     private const string Library = "pagelet_mupdf";
 
     [LibraryImport(Library, EntryPoint = "pgl_open")]
-    public static partial MuPdfStatus Open([MarshalAs(UnmanagedType.LPWStr)] string path, [MarshalUsing(typeof(Utf8StringMarshaller))] string? password, out MuPdfHandle document);
+    public static partial MuPdfStatus Open([MarshalAs(UnmanagedType.LPWStr)] string path, [MarshalUsing(typeof(Utf8StringMarshaller))] string? password, byte* changes, nuint changesSize, out MuPdfHandle document);
 
     [LibraryImport(Library, EntryPoint = "pgl_close")]
     public static partial void Close(nint document);
@@ -114,12 +114,30 @@ internal static unsafe partial class MuPdf
     [LibraryImport(Library, EntryPoint = "pgl_add_bookmark", StringMarshalling = StringMarshalling.Utf8)]
     public static partial MuPdfStatus AddBookmark(MuPdfHandle document, string group, string title, int page, float y);
 
+    [LibraryImport(Library, EntryPoint = "pgl_bookmarks", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus Bookmarks(MuPdfHandle document, string group, byte* buffer, nuint capacity, out nuint needed);
+
+    [LibraryImport(Library, EntryPoint = "pgl_rename_bookmark", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus RenameBookmark(MuPdfHandle document, string group, int id, string title);
+
+    [LibraryImport(Library, EntryPoint = "pgl_delete_bookmark", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus DeleteBookmark(MuPdfHandle document, string group, int id);
+
     [LibraryImport(Library, EntryPoint = "pgl_contents")]
     public static partial MuPdfStatus Contents(MuPdfHandle document, byte* buffer, nuint capacity, out nuint needed);
 
     [LibraryImport(Library, EntryPoint = "pgl_free_pictures")]
     public static partial MuPdfStatus FreePictures(MuPdfHandle document);
 
-    [LibraryImport(Library, EntryPoint = "pgl_append_changes", StringMarshalling = StringMarshalling.Utf8)]
-    public static partial MuPdfStatus AppendChanges(MuPdfHandle document, string copyPath);
+    [LibraryImport(Library, EntryPoint = "pgl_changes")]
+    public static partial MuPdfStatus Changes(MuPdfHandle document, out byte* changes, out nuint size);
+
+    [LibraryImport(Library, EntryPoint = "pgl_write_original", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus WriteOriginal(MuPdfHandle document, string path);
+
+    [LibraryImport(Library, EntryPoint = "pgl_rewrite", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial MuPdfStatus Rewrite(MuPdfHandle document, string path);
+
+    [LibraryImport(Library, EntryPoint = "pgl_is_signed")]
+    public static partial MuPdfStatus IsSigned(MuPdfHandle document, out int isSigned);
 }

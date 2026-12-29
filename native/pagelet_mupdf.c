@@ -1,6 +1,5 @@
 #include "internal.h"
 
-#include <math.h>
 #include <string.h>
 
 // Fonts, images and other decoded resources MuPDF may keep per document.
@@ -30,7 +29,7 @@ static void ignore_message(void *user, const char *message)
     (void)user, (void)message;
 }
 
-pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **document)
+pgl_status pgl_open(const wchar_t *path, const char *password, const unsigned char *changes, size_t changes_size, pgl_document **document)
 {
     pgl_document *opened;
     fz_stream *file = NULL;
@@ -56,7 +55,8 @@ pgl_status pgl_open(const wchar_t *path, const char *password, pgl_document **do
     fz_var(file);
     fz_try(ctx)
     {
-        file = pgl_open_shared_file(ctx, path);
+        opened->opened_with = changes_size ? fz_new_buffer_from_copied_data(ctx, changes, changes_size) : fz_new_buffer(ctx, 0);
+        file = pgl_open_shared_file(ctx, path, opened->opened_with);
         opened->pdf = pdf_open_document_with_stream(ctx, file);
         if (pdf_needs_password(ctx, opened->pdf) && !(password && pdf_authenticate_password(ctx, opened->pdf, password)))
             status = PGL_PASSWORD_NEEDED;
@@ -85,6 +85,8 @@ void pgl_close(pgl_document *document)
     ctx = document->ctx;
     pgl_forget_pages(document);
     pdf_drop_document(ctx, document->pdf);
+    fz_drop_buffer(ctx, document->opened_with);
+    fz_drop_buffer(ctx, document->changes);
     fz_free(ctx, document);
     fz_drop_context(ctx);
 }
@@ -146,98 +148,6 @@ pgl_status pgl_page_label(pgl_document *document, int page, char *buffer, size_t
     return PGL_OK;
 }
 
-// Leaves the iterator on the top-level entry with this title, or past the last entry when there is none.
-static int find_entry(fz_context *ctx, fz_outline_iterator *entries, const char *title)
-{
-    fz_outline_item *item;
-    while ((item = fz_outline_iterator_item(ctx, entries)) != NULL)
-    {
-        if (item->title && strcmp(item->title, title) == 0)
-            return 1;
-        if (fz_outline_iterator_next(ctx, entries) != 0)
-            break;
-    }
-    return 0;
-}
-
-pgl_status pgl_add_bookmark(pgl_document *document, const char *group, const char *title, int page, float y)
-{
-    fz_context *ctx = document->ctx;
-    fz_outline_iterator *entries = NULL;
-    char *uri = NULL;
-    fz_var(entries);
-    fz_var(uri);
-    fz_try(ctx)
-    {
-        fz_outline_item item = { 0 };
-        fz_link_dest target = fz_make_link_dest_xyz(0, page, 0, y, 0);
-        uri = pdf_new_uri_from_explicit_dest(ctx, target);
-
-        entries = pdf_new_outline_iterator(ctx, document->pdf);
-        if (!find_entry(ctx, entries, group))
-        {
-            item.title = (char *)group;
-            fz_outline_iterator_insert(ctx, entries, &item);
-            fz_outline_iterator_prev(ctx, entries); // insert leaves the position after the new entry
-        }
-
-        fz_outline_iterator_down(ctx, entries);
-        while (fz_outline_iterator_item(ctx, entries) && fz_outline_iterator_next(ctx, entries) == 0)
-        {
-        }
-
-        item.title = (char *)title;
-        item.uri = uri;
-        fz_outline_iterator_insert(ctx, entries, &item);
-    }
-    fz_always(ctx)
-    {
-        fz_drop_outline_iterator(ctx, entries);
-        fz_free(ctx, uri);
-    }
-    fz_catch(ctx)
-        return pgl_caught(ctx);
-    return PGL_OK;
-}
-
-static void append_entries(fz_context *ctx, fz_buffer *text, const fz_outline *entry, int level)
-{
-    for (; entry; entry = entry->next)
-    {
-        int page = entry->uri && !fz_is_external_link(ctx, entry->uri) ? entry->page.page : -1;
-        const char *c;
-        fz_append_printf(ctx, text, "%d %d %d %g %g ", level, entry->is_open, page, isfinite(entry->x) ? entry->x : 0, isfinite(entry->y) ? entry->y : 0);
-        for (c = entry->title ? entry->title : ""; *c; c++)
-            fz_append_byte(ctx, text, (unsigned char)*c >= ' ' ? *c : ' '); // a line break would let the file make up further entries
-        fz_append_byte(ctx, text, '\n');
-        append_entries(ctx, text, entry->down, level + 1);
-    }
-}
-
-pgl_status pgl_contents(pgl_document *document, char *buffer, size_t capacity, size_t *needed)
-{
-    fz_context *ctx = document->ctx;
-    fz_outline *outline = NULL;
-    fz_buffer *text = NULL;
-    fz_var(outline);
-    fz_var(text);
-    fz_try(ctx)
-    {
-        text = fz_new_buffer(ctx, 256);
-        outline = pdf_load_outline(ctx, document->pdf);
-        append_entries(ctx, text, outline, 0);
-        pgl_copy_out(ctx, text, buffer, capacity, needed);
-    }
-    fz_always(ctx)
-    {
-        fz_drop_outline(ctx, outline);
-        fz_drop_buffer(ctx, text);
-    }
-    fz_catch(ctx)
-        return pgl_caught(ctx);
-    return PGL_OK;
-}
-
 pgl_status pgl_free_pictures(pgl_document *document)
 {
     fz_context *ctx = document->ctx;
@@ -245,22 +155,6 @@ pgl_status pgl_free_pictures(pgl_document *document)
     {
         pgl_forget_pages(document); // they hold on to their pictures
         fz_empty_store(ctx);
-    }
-    fz_catch(ctx)
-        return pgl_caught(ctx);
-    return PGL_OK;
-}
-
-pgl_status pgl_append_changes(pgl_document *document, const char *copy_path)
-{
-    fz_context *ctx = document->ctx;
-    fz_try(ctx)
-    {
-        pdf_write_options options = pdf_default_write_options;
-        options.do_incremental = 1;
-        options.do_compress = 1;
-        options.do_encrypt = PDF_ENCRYPT_KEEP;
-        pdf_save_document(ctx, document->pdf, copy_path, &options);
     }
     fz_catch(ctx)
         return pgl_caught(ctx);

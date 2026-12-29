@@ -37,6 +37,8 @@ tools/make-icons.ps1          assets/icon.ico from assets/logo.svg
 - Only addresses that pass `PageLink.IsSafe` may reach `Shell.OpenInBrowser`. Tests must not open a browser or a dialog or touch the user's clipboard: `MainWindow` gets them as `WindowActions`.
 - `dark_paper` in `native/page_render.c` must match `Palette.DarkPaper`.
 - Saving never touches the original until a verified copy replaces it (`Saving/PdfSaver.cs`).
+- Changes kept outside the PDF (`Saving/ChangeStore.cs`) are the bytes an incremental save would append, keyed by the PDF's length and hash. `native/file_stream.c` opens PDF + bytes as one file. MuPDF ends the undo history on every write, so `native/saving.c` writes inside an operation it abandons and restores the document's save state.
+- The worker decides per edit where changes go (`KeepsOutside`) and says so in `PagesEdited.IsKept`. A risky save answers `SaveNeedsConsent`; the window asks and calls `Save` again.
 - No DI container, Generic Host or Microsoft.Extensions.Logging. Win32 through CsWin32 (`NativeMethods.txt`).
 - Every analyzer recommendation is an error. Turning a rule off needs a reason in `.editorconfig`.
 - Tests: NUnit 4 + Moq, `<Subject>Tests`, `Method_Condition_Result`, `Assert.EnterMultipleScope()`.

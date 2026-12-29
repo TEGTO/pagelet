@@ -5,6 +5,7 @@ using Pagelet.Native;
 using Pagelet.Navigation;
 using Pagelet.Search;
 using Pagelet.Selection;
+using Pagelet.Saving;
 using Pagelet.Settings;
 using Pagelet.Tests.Shared;
 using Pagelet.Viewer;
@@ -59,7 +60,10 @@ public sealed partial class MainWindowTests
     private string? _copied;
     private readonly Dictionary<string, DocumentState> _states = [];
     private readonly List<string> _asked = [];
+    private static readonly byte[] PressedKeys = new byte[256];
+
     private SaveChoice _answer;
+    private ChangeStore _changes = null!;
 
     private Viewport Viewport => _window.View!.Viewport;
 
@@ -74,9 +78,10 @@ public sealed partial class MainWindowTests
         _opened.Clear();
         _states.Clear();
         _asked.Clear();
+        _changes = new ChangeStore(ChangesPath);
         _answer = SaveChoice.Cancel;
         _window = new MainWindow(new AppSettings { Theme = Theme.Dark }, new WindowActions(s => _saved = s, _opened.Add, t => _copied = t, _states.GetValueOrDefault, Keep,
-            (_, name) => { _asked.Add(name); return _answer; }, (_, _) => PickedColor));
+            (_, question) => { _asked.Add(question.Title); return _answer; }, (_, _) => CopyPath, (_, _) => PickedColor, _changes));
         SetWindowPos(_window.Handle, 0, 0, 0, 800, 700, 0x0016);
     }
 
@@ -1195,11 +1200,11 @@ public sealed partial class MainWindowTests
 
     private static void WithKey(int key, Action action)
     {
-        var keys = new byte[256];
-        keys[key] = 0x80;
-        SetKeyboardState(keys);
+        PressedKeys[key] = 0x80;
+        SetKeyboardState(PressedKeys);
         action();
-        SetKeyboardState(new byte[256]);
+        PressedKeys[key] = 0;
+        SetKeyboardState(PressedKeys);
     }
 
     private static nint At(Point point) => (point.Y << 16) | (point.X & 0xFFFF);
