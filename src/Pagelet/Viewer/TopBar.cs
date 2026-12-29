@@ -5,7 +5,7 @@ using Windows.Win32.Graphics.Gdi;
 namespace Pagelet.Viewer;
 
 // Search is null while the search box is closed.
-internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, SearchState? Search, ViewCommand? Hovered);
+internal sealed record TopBarState(string Page, string Zoom, ZoomMode ZoomMode, bool DarkPages, bool Sidebar, SearchState? Search, ViewCommand? Hovered);
 
 internal sealed record SearchState(string Summary, bool MatchCase);
 
@@ -27,6 +27,7 @@ internal static class TopBar
 
     private static readonly (ViewCommand Command, int Width, int Before, string Tip)[] Left =
     [
+        (ViewCommand.ToggleSidebar, Button, Gap, "Sidebar (F9)"),
         (ViewCommand.EditPage, PageField, Group, "Go to page (Ctrl+G)"),
         (ViewCommand.ZoomOut, Button, Group, "Zoom out (Ctrl+minus)"),
         (ViewCommand.EditZoom, ZoomField, Gap, "Zoom"),
@@ -50,9 +51,10 @@ internal static class TopBar
     public static int Height(float dpiScale) => (int)(Height96 * dpiScale);
 
     // From left to right. In a narrow window the search box takes the place of the buttons it would cover.
-    public static IReadOnlyList<BarItem> Items(int width, float dpiScale, bool searching)
+    public static IReadOnlyList<BarItem> Items(Rectangle bar, float dpiScale, bool searching)
     {
-        var left = Arrange(Left, 0, dpiScale);
+        var width = bar.Width;
+        var left = Arrange(Left, bar.Top, 0, dpiScale);
         var field = SearchField;
         var others = Searching.Sum(i => i.Before + i.Width) - SearchField + Group;
         if (searching)
@@ -62,23 +64,22 @@ internal static class TopBar
         }
 
         var right = searching
-            ? Arrange([.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)], (width / dpiScale) - others - field, dpiScale)
-            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)")], (width / dpiScale) - Group - Button, dpiScale);
+            ? Arrange([.. Searching.Select(i => i.Command == ViewCommand.Find ? i with { Width = field } : i)], bar.Top, (width / dpiScale) - others - field, dpiScale)
+            : Arrange([(ViewCommand.Find, Button, 0, "Search (Ctrl+F)")], bar.Top, (width / dpiScale) - Group - Button, dpiScale);
         return [.. left.Where(i => i.Bounds.Right <= right[0].Bounds.Left), .. right];
     }
 
     // Where the typed text goes: the number of matches takes the end of the field.
-    public static Rectangle SearchText(int width, float dpiScale)
+    public static Rectangle SearchText(Rectangle bar, float dpiScale)
     {
-        var field = Items(width, dpiScale, searching: true).First(i => i.Command == ViewCommand.Find).Bounds;
+        var field = Items(bar, dpiScale, searching: true).First(i => i.Command == ViewCommand.Find).Bounds;
         return Rectangle.FromLTRB(field.Left + (int)(FieldPadding * dpiScale), field.Top, field.Right - (int)(SummaryWidth * dpiScale), field.Bottom);
     }
 
-    public static void Draw(DibSurface frame, float dpiScale, Palette palette, TopBarState state, TextPainter text)
+    public static void Draw(DibSurface frame, Rectangle bar, float dpiScale, Palette palette, TopBarState state, TextPainter text)
     {
-        var bar = new Rectangle(0, 0, frame.Size.Width, Height(dpiScale));
         frame.Fill(bar, palette.Bar);
-        foreach (var (command, bounds, _) in Items(frame.Size.Width, dpiScale, state.Search != null))
+        foreach (var (command, bounds, _) in Items(bar, dpiScale, state.Search != null))
         {
             var search = command == ViewCommand.Find ? state.Search : null;
             var field = command is ViewCommand.EditPage or ViewCommand.EditZoom || search != null;
@@ -89,7 +90,7 @@ internal static class TopBar
 
             if (search != null)
             {
-                var summary = Rectangle.FromLTRB(SearchText(frame.Size.Width, dpiScale).Right, bounds.Top, bounds.Right - (int)(FieldPadding * dpiScale), bounds.Bottom);
+                var summary = Rectangle.FromLTRB(SearchText(bar, dpiScale).Right, bounds.Top, bounds.Right - (int)(FieldPadding * dpiScale), bounds.Bottom);
                 text.Draw(frame.Dc, search.Summary, summary, palette.Muted, DRAW_TEXT_FORMAT.DT_RIGHT);
             }
             else if (field)
@@ -98,7 +99,7 @@ internal static class TopBar
             }
             else
             {
-                Icons.Draw(command, frame.Pixels(), frame.Size.Width, bar, bounds, dpiScale, IsActive(command, state) ? Palette.Accent : palette.Icon);
+                Icons.Draw(command, frame.Pixels(), frame.Size.Width, bar, bounds, dpiScale, IsActive(command, state) ? palette.Accent : palette.Icon);
             }
         }
     }
@@ -108,18 +109,19 @@ internal static class TopBar
         ViewCommand.FitWidth => state.ZoomMode == ZoomMode.FitWidth,
         ViewCommand.FitPage => state.ZoomMode == ZoomMode.FitPage,
         ViewCommand.DarkPages => state.DarkPages,
+        ViewCommand.ToggleSidebar => state.Sidebar,
         ViewCommand.MatchCase => state.Search is { MatchCase: true },
         _ => false,
     };
 
-    private static List<BarItem> Arrange((ViewCommand Command, int Width, int Before, string Tip)[] items, float x, float dpiScale)
+    private static List<BarItem> Arrange((ViewCommand Command, int Width, int Before, string Tip)[] items, int barTop, float x, float dpiScale)
     {
         var arranged = new List<BarItem>(items.Length);
         var top = (Height96 - Button) / 2f;
         foreach (var (command, width, before, tip) in items)
         {
             x += before;
-            arranged.Add(new BarItem(command, Rectangle.Round(new RectangleF(x * dpiScale, top * dpiScale, width * dpiScale, Button * dpiScale)), tip));
+            arranged.Add(new BarItem(command, Rectangle.Round(new RectangleF(x * dpiScale, barTop + (top * dpiScale), width * dpiScale, Button * dpiScale)), tip));
             x += width;
         }
 

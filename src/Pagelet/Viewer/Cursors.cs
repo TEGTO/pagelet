@@ -51,6 +51,7 @@ internal sealed unsafe class Cursors(float dpiScale) : IDisposable
             PointerShape.ClosedHand => _closed,
             PointerShape.Text => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_IBEAM),
             PointerShape.Link => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_HAND),
+            PointerShape.Resize => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_SIZEWE),
             _ => PInvoke.LoadCursor(HINSTANCE.Null, PInvoke.IDC_ARROW),
         };
     }

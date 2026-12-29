@@ -2,8 +2,8 @@
 #include "pagelet_mupdf.h"
 
 // What dark pages turn white and black into; keep in step with DarkPaper in Viewer/Palette.cs.
-static const int dark_paper[] = { 0x24, 0x1E, 0x1E }; // BGR
-static const int dark_ink[] = { 0xEB, 0xE6, 0xE6 };
+static const int dark_paper[] = { 0x1E, 0x1E, 0x1E }; // BGR
+static const int dark_ink[] = { 0xE4, 0xE4, 0xE4 };
 
 // Images that together cover this much of a page are the page: a scan.
 #define SCAN_COVERAGE 0.9f

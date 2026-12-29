@@ -11,17 +11,22 @@ namespace Pagelet.Viewer;
 // One open document: its worker, scroll position and rendered tiles.
 internal sealed class DocumentView : IDisposable
 {
-    private const long CacheLimit = 48 << 20;
+    private static int _count;
 
+    private readonly int _id = Interlocked.Increment(ref _count);
     private readonly DocumentWorker _worker;
-    private readonly TileCache _cache = new(CacheLimit);
+    private readonly TileCache _cache;
     private readonly HashSet<int> _broken = [];
     private readonly History _history = new();
     private string[] _labels = [];
+    private bool _contentsWanted;
+    // Where to start, and where that led: page sizes are guesses at first, so it is done again once they are known.
+    private DocumentState? _start;
+    private Place _startedAt;
 
-    public DocumentView(DocumentWorker worker, string path)
+    public DocumentView(DocumentWorker worker, string path, TileCache cache)
     {
-        (_worker, Path) = (worker, path);
+        (_worker, Path, _cache) = (worker, path, cache);
         Text = new TextLayer(worker, Viewport);
     }
 
@@ -35,6 +40,37 @@ internal sealed class DocumentView : IDisposable
     public Action<string>? Copied { get; init; }
 
     public string? Error { get; private set; }
+
+    // Opened with a password, so asking for one again means it was wrong.
+    public bool TriedPassword { get; init; }
+
+    public bool NeedsPassword { get; private set; }
+
+    // The file has new content that this view doesn't show.
+    public bool IsOutdated { get; set; }
+
+    // Null until it has been read.
+    public ContentsTree? Contents { get; private set; }
+
+    public RowList ContentsRows { get; } = new();
+
+    public RowList ThumbnailRows { get; } = new();
+
+    // The row in the contents the top of the screen belongs to.
+    public int? CurrentSection
+    {
+        get
+        {
+            if (Contents == null || Viewport.IsEmpty)
+            {
+                return null;
+            }
+
+            // Where a jump to a section puts it. Turned pages have no top in the sense of the contents, so their last section counts.
+            var (page, at) = Viewport.ToPage(new Point(0, Viewport.Layout.Margin));
+            return Contents.RowAt(page, Viewport.Rotation == 0 ? at.Y : float.MaxValue);
+        }
+    }
 
     // Everything on screen is sharp.
     public bool IsSettled { get; private set; }
@@ -52,6 +88,32 @@ internal sealed class DocumentView : IDisposable
             var label = _labels.ElementAtOrDefault(Viewport.CurrentPage);
             return string.IsNullOrEmpty(label) || label == (Viewport.CurrentPage + 1).ToString(CultureInfo.InvariantCulture) ? number : $"{label}  ({number})";
         }
+    }
+
+    public string LabelOf(int page) => _labels.ElementAtOrDefault(page) is { Length: > 0 } label ? label : (page + 1).ToString(CultureInfo.InvariantCulture);
+
+    // Shows the place at once, or as soon as the document is open.
+    public void Restore(DocumentState state)
+    {
+        _start = state;
+        Viewport.Restore(state);
+        _startedAt = Viewport.Place;
+    }
+
+    public void WantContents()
+    {
+        if (!_contentsWanted)
+        {
+            _contentsWanted = true;
+            _worker.ReadContents();
+        }
+    }
+
+    // Nobody looks at the document for now: only its tiles stay, as long as the cache has room.
+    public void Rest()
+    {
+        _worker.Want([]);
+        _worker.FreePictures();
     }
 
     // A page number, else one of the document's own page labels.
@@ -92,7 +154,13 @@ internal sealed class DocumentView : IDisposable
             switch (finished)
             {
                 case PagesMeasured measured:
-                    Viewport.SetPages(measured.Sizes);
+                    SetPages(measured.Sizes);
+                    break;
+                case ContentsRead read:
+                    Contents = new ContentsTree(read.Entries);
+                    break;
+                case FileChanged:
+                    IsOutdated = true;
                     break;
                 case LabelsRead read:
                     _labels = read.Labels;
@@ -116,16 +184,16 @@ internal sealed class DocumentView : IDisposable
                     _broken.Add(failed.Key.Page);
                     break;
                 case OpenFailed failed:
-                    Error = failed.Reason;
+                    (Error, NeedsPassword) = (failed.Reason, failed.PasswordNeeded);
                     break;
             }
         }
     }
 
-    public void Draw(DibSurface frame, Rectangle area, Palette palette, bool darkPages, TextPainter text)
+    // Thumbnails are the missing ones among those beside the pages.
+    public void Draw(DibSurface frame, Rectangle area, Palette palette, bool darkPages, TextPainter text, IReadOnlyList<TileRequest> thumbnails)
     {
         frame.Fill(area, palette.Canvas);
-        _cache.BeginFrame();
         var missing = new List<TileRequest>();
         var (first, last) = Viewport.VisiblePages;
         for (var page = first; page <= last; page++)
@@ -135,16 +203,59 @@ internal sealed class DocumentView : IDisposable
 
         Text.Draw(frame, area, darkPages);
         Text.DropFar(first, last);
-        IsSettled = !Viewport.IsEmpty && missing.Count == 0;
+        IsSettled = !Viewport.IsEmpty && missing.Count == 0 && thumbnails.Count == 0;
         var nearby = Nearby(area.Size, darkPages, missing);
         _cache.Trim();
-        _worker.Want([.. missing, .. Text.Missing(first, last), .. nearby]);
+        _worker.Want([.. missing, .. Text.Missing(first, last), .. thumbnails, .. nearby]);
+    }
+
+    // The largest size with the page's proportions that fits.
+    public Size ThumbnailSize(int page, Size room)
+    {
+        var (size, scale) = (Viewport.PageSize(page), ThumbnailScale(page, room));
+        return new Size(Math.Clamp((int)MathF.Round(size.Width * scale), 1, room.Width), Math.Clamp((int)MathF.Round(size.Height * scale), 1, room.Height));
+    }
+
+    public void DrawThumbnail(DibSurface frame, Rectangle clip, int page, Rectangle target, bool darkPages, List<TileRequest> missing)
+    {
+        frame.Fill(Rectangle.Intersect(target, clip), darkPages ? Palette.DarkPaper : Palette.LightPaper);
+        var key = new TileKey(page, ThumbnailScale(page, target.Size), Viewport.Rotation, darkPages, 0, 0) { Document = _id, IsThumbnail = true };
+        if (_cache.Find(key) is { } image)
+        {
+            frame.DrawImage(image.Pixels(), image.Bounds.Size, target, clip);
+        }
+        else if (!_broken.Contains(page))
+        {
+            missing.Add(new TileRequest(key, new Rectangle(Point.Empty, target.Size)));
+        }
     }
 
     public void Dispose()
     {
         _worker.Dispose();
-        _cache.Dispose();
+        _cache.Forget(_id);
+    }
+
+    private float ThumbnailScale(int page, Size room)
+    {
+        var size = Viewport.PageSize(page);
+        return Math.Min(room.Width / size.Width, room.Height / size.Height);
+    }
+
+    private void SetPages(SizeF[] sizes)
+    {
+        var isFirst = Viewport.IsEmpty;
+        var hasMoved = !isFirst && Viewport.Place != _startedAt;
+        Viewport.SetPages(sizes);
+        if (_start != null && !hasMoved)
+        {
+            Restore(_start);
+        }
+
+        if (!isFirst)
+        {
+            _start = null;
+        }
     }
 
     private void DrawPage(DibSurface frame, Rectangle area, int page, bool darkPages, Palette palette, TextPainter text, List<TileRequest> missing)
@@ -227,5 +338,5 @@ internal sealed class DocumentView : IDisposable
         }
     }
 
-    private TileKey Key(int page, bool darkPages) => new(page, Viewport.Layout[page].Scale, Viewport.Rotation, darkPages, 0, 0);
+    private TileKey Key(int page, bool darkPages) => new(page, Viewport.Layout[page].Scale, Viewport.Rotation, darkPages, 0, 0) { Document = _id };
 }

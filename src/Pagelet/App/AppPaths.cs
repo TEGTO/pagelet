@@ -2,11 +2,17 @@ namespace Pagelet.App;
 
 internal static class AppPaths
 {
-    public static string DataDirectory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "pagelet");
+    // Keeps tests and measurements out of the user's own settings and away from a running window.
+    private static readonly string? Home = Environment.GetEnvironmentVariable("PAGELET_HOME");
 
-    public static string LogDirectory { get; } = Path.Combine(DataDirectory, "logs");
+    public static string LogDirectory { get; } = Path.Combine(DataIn(Environment.SpecialFolder.LocalApplicationData), "logs");
 
-    public static string SettingsFile { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pagelet", "settings.json");
+    public static string SettingsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "settings.json");
+
+    public static string RecentDocumentsFile { get; } = Path.Combine(DataIn(Environment.SpecialFolder.ApplicationData), "documents.json");
+
+    // Shared by every copy that should hand its files to the same window.
+    public static string InstanceName { get; } = "Pagelet.Instance" + Home?.Replace('\\', '/');
+
+    private static string DataIn(Environment.SpecialFolder folder) => Home ?? Path.Combine(Environment.GetFolderPath(folder), "pagelet");
 }

@@ -55,7 +55,7 @@ public sealed class PdfSaverTests
         }
 
         using var saved = PdfDocument.Open(path);
-        Assert.That(saved.Contents(), Is.EqualTo("My bookmarks\n\tOne\n\tTwo\n"));
+        Assert.That(Contents(saved), Is.EqualTo("My bookmarks\n\tOne\n\tTwo\n"));
     }
 
     [Test]
@@ -111,9 +111,12 @@ public sealed class PdfSaverTests
             Assert.That(File.ReadAllBytes(path).AsSpan(0, original.Length).SequenceEqual(original), Is.True);
             Assert.That(saved.AnnotationCount(0), Is.EqualTo(4));
             Assert.That(saved.AnnotationCount(1), Is.Zero);
-            Assert.That(saved.Contents(), Is.EqualTo(contents));
+            Assert.That(Contents(saved), Is.EqualTo(contents));
         }
     }
+
+    private static string Contents(PdfDocument document) =>
+        string.Concat(document.ReadContents().Select(e => $"{new string('\t', e.Level)}{e.Title}\n"));
 
     private void AssertOnlyOriginalLeft(string path, byte[] original)
     {

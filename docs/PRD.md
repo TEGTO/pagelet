@@ -20,12 +20,12 @@ Budgets were corrected after M1 measured a first version. A release that misses 
 
 | # | Goal | Budget |
 |---|---|---|
-| G1 | Launch → first page visible (second launch) | < 300 ms (M3: 161 ms with 100 pages, 208 ms with 3,000) |
-| G2 | Private memory, 100-page text PDF open | < 40 MB (M3: 19 MB) |
-| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M3: 69 MB in total) |
+| G1 | Launch → first page visible (second launch) | < 300 ms (M4: 47 ms with 100 pages, 73 ms with 3,000) |
+| G2 | Private memory, 100-page text PDF open | < 40 MB (M4: 20 MB) |
+| G3 | Private memory after scrolling the whole document | grows by at most the page cache (48 MB) and MuPDF's store (32 MB) (M4: 71 MB in total; a minimized scan falls from 72 to 18 MB) |
 | G4 | Idle CPU with a document open | ~0% (≤ 50 ms CPU per 10 s; M1: 0 ms) |
-| G5 | Scroll and zoom | 95% of frames < 16 ms (M3: 7 ms scrolling, 12 ms with a full screen of text selected, 10 ms zooming); never waits for a page to render |
-| G6 | Installed size | < 10 MB (M3: 6.4 MB) |
+| G5 | Scroll and zoom | 95% of frames < 16 ms (M4: 3 ms scrolling, 3 ms with a full screen of text selected, 4 ms zooming); never waits for a page to render |
+| G6 | Installed size | < 10 MB (M4: 6.6 MB) |
 | G7 | Saving | the original file survives any failure |
 
 The same documents are also measured in Okular and SumatraPDF (§9). Pagelet must beat Okular on G1, G2 and G6. SumatraPDF is the hard target: it ships MuPDF as well, so similar page rendering speed is expected. Results go in the README, including the ones Pagelet loses.
@@ -136,7 +136,7 @@ Option **"Write changes into the PDF"**, on by default.
 
 - One window: tabs in the title bar, one slim top bar, a collapsible sidebar, the page. No menu bar, no status bar.
 - Top bar: sidebar button · page box · zoom · rotate · annotation tools · search · dark pages · options.
-- Dark theme follows Darkshot: background `#1E1E24`, icons `#E6E6EB`, violet accent `#8B5CF6`. The light theme uses the same accent.
+- Both themes are neutral greys, like most desktop apps (dark: bar `#2B2B2B`, icons `#E4E4E4`). A plain blue marks only what is selected or switched on.
 - Icons are drawn by Pagelet. Every button has a tooltip with its name and shortcut.
 - Notices are one line under the top bar, not dialogs. Dialogs are only for questions that could lose data.
 - With no document open: an Open button and "or drop a PDF here".
@@ -245,7 +245,7 @@ After M2, same machine and method, with the full viewer. The drawing has 30,000 
 | M1 ✅ | Skeleton, strict checks, risk checks, baseline | MuPDF works from the AOT exe; a bookmark, note, text box and arrow saved into normal and encrypted PDFs show in Okular, SumatraPDF and Edge; budgets corrected |
 | M2 ✅ | Viewer: open, scroll, zoom, page box, rotate, themes, dark pages | §4.2 except links; G4, G5 pass |
 | M3 ✅ | Pointer, selection, copy, links, search | §4.3, §4.4, FR-R5 |
-| M4 | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
+| M4 ✅ | Tabs, single instance, contents, thumbnails, last position, full screen; free decoded pictures while minimized or in a background tab | §4.1, FR-B1, FR-B3 |
 | M5 | Annotations, notes panel, undo/redo | §4.7, FR-B4 |
 | M6 | Bookmarks, saving, fallbacks | §4.6, §4.8, FR-B2, G7 |
 | M7 | Options, icon, installer, final comparison, README | All goals pass in `publish.sh` |

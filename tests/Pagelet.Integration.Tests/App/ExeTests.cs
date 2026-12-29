@@ -26,8 +26,33 @@ public sealed class ExeTests
         Assert.That(await ExitCodeAsync(app), Is.Zero);
     }
 
-    private static Process Start(params string[] arguments) =>
-        Process.Start(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pagelet.exe"), arguments);
+    [Test]
+    public async Task Run_SecondCopy_LeavesItsFileToTheFirstAndEnds()
+    {
+        using var first = Start(_folder.Write("a.pdf", TestPdf.WithPages(1)));
+        Assert.That(first.WaitForInputIdle(Timeout), Is.True);
+        using var second = Start(_folder.Write("b.pdf", TestPdf.WithPages(1)));
+        var secondExit = await ExitCodeAsync(second);
+        first.Refresh();
+        var title = first.MainWindowTitle;
+
+        first.CloseMainWindow();
+        var firstExit = await ExitCodeAsync(first);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((firstExit, secondExit), Is.EqualTo((0, 0)));
+            Assert.That(title, Is.EqualTo("b.pdf - Pagelet"));
+            Assert.That(await File.ReadAllTextAsync(Path.Combine(_folder.Path, "documents.json")), Does.Contain("a.pdf").And.Contain("b.pdf"));
+        }
+    }
+
+    private Process Start(params string[] arguments)
+    {
+        var start = new ProcessStartInfo(Path.Combine(TestContext.CurrentContext.TestDirectory, "Pagelet.exe"), arguments);
+        start.Environment["PAGELET_HOME"] = _folder.Path;
+        return Process.Start(start)!;
+    }
 
     private static async Task<int> ExitCodeAsync(Process app)
     {

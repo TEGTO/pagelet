@@ -202,6 +202,28 @@ public sealed class ViewportTests
     }
 
     [Test]
+    public void Restore_InAnotherWindowSize_ShowsTheSamePlaceZoomAndRotation()
+    {
+        _viewport.Rotate(90);
+        _viewport.SetZoom(Zoom.Custom(3));
+        _viewport.ScrollTo(700, _viewport.Layout[6].Top + 90);
+        var state = _viewport.State;
+        var other = new Viewport();
+        other.Resize(new Size(500, 300), pixelsPerPoint: 1);
+        other.SetPages([.. Enumerable.Repeat(new SizeF(600, 800), 10)]);
+
+        other.Restore(state);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(other.Place.Page, Is.EqualTo(6));
+            Assert.That(other.Place.Offset, Is.EqualTo(state.Place.Offset).Within(0.001));
+            Assert.That(other.State.Across, Is.EqualTo(state.Across).Within(0.001));
+            Assert.That((other.Zoom, other.Rotation), Is.EqualTo((Zoom.Custom(3), 90)));
+        }
+    }
+
+    [Test]
     public void GoTo_PlaceAfterZooming_ReturnsToTheSameLine()
     {
         _viewport.GoTo(3, new PointF(0, 400));

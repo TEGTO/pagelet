@@ -2,6 +2,7 @@ using Pagelet.App;
 using Pagelet.Document;
 using Pagelet.Logging;
 using Pagelet.Native;
+using Pagelet.Navigation;
 using Pagelet.Settings;
 using Pagelet.Viewer;
 using Windows.Win32;
@@ -10,6 +11,9 @@ namespace Pagelet;
 
 internal static class Program
 {
+    // How long another copy gets to take over the files.
+    private static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(5);
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -19,8 +23,15 @@ internal static class Program
         var log = FileLog.Create(AppPaths.LogDirectory, LogLevel.Warning, DateTime.Now);
 #endif
         // Before anything else: the document opens while the window is being created.
-        var path = args.Length > 0 ? Path.GetFullPath(args[0]) : null;
-        var worker = path == null ? null : new DocumentWorker(path);
+        string[] paths = [.. args.Select(Path.GetFullPath)];
+        using var instance = SingleInstance.Claim(AppPaths.InstanceName, paths, AnswerTime);
+        if (instance == null)
+        {
+            return 0;
+        }
+
+        // Only the last one: it is the tab on screen.
+        var worker = paths.Length == 0 ? null : new DocumentWorker(paths[^1]);
 
         var (settings, warning) = SettingsStore.Load(AppPaths.SettingsFile);
         if (warning != null)
@@ -28,15 +39,41 @@ internal static class Program
             log.Warning(warning);
         }
 
-        using var window = new MainWindow(settings, new WindowActions(changed => Save(changed, log), Shell.OpenInBrowser, text => Copy(text, log)));
-        if (path != null && worker != null)
+        var (recent, unreadable) = RecentDocuments.Load(AppPaths.RecentDocumentsFile);
+        if (unreadable != null)
         {
-            window.Open(path, worker);
+            log.Warning(unreadable);
         }
 
+        using var window = new MainWindow(settings, new WindowActions(
+            changed => Save(() => SettingsStore.Save(AppPaths.SettingsFile, changed), log), Shell.OpenInBrowser, text => Copy(text, log), recent.Find, Keep));
+        for (var i = 0; i < paths.Length; i++)
+        {
+            window.Open(paths[i], i == paths.Length - 1 ? worker : null);
+        }
+
+        instance.Listen(more =>
+        {
+            foreach (var path in more)
+            {
+                window.Open(path);
+            }
+
+            window.BringToFront();
+        });
         window.Show();
         MessageLoop.Run();
         return 0;
+
+        void Keep(IReadOnlyList<(string Path, DocumentState State)> documents)
+        {
+            foreach (var (path, state) in documents)
+            {
+                recent.Remember(path, state);
+            }
+
+            Save(() => recent.Save(AppPaths.RecentDocumentsFile), log);
+        }
     }
 
     private static void Copy(string text, FileLog log)
@@ -47,11 +84,11 @@ internal static class Program
         }
     }
 
-    private static void Save(AppSettings settings, FileLog log)
+    private static void Save(Action write, FileLog log)
     {
         try
         {
-            SettingsStore.Save(AppPaths.SettingsFile, settings);
+            write();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

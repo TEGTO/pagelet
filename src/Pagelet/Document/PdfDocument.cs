@@ -148,9 +148,20 @@ internal sealed unsafe class PdfDocument : IDisposable
         float Number(int index) => float.Parse(fields[index], CultureInfo.InvariantCulture);
     }
 
-    // One line per entry, indented by a tab per level.
-    public string Contents() =>
-        ReadText((buffer, capacity, out needed) => MuPdf.Contents(_handle, buffer, capacity, out needed));
+    // Parents before their children.
+    public ContentsEntry[] ReadContents() =>
+        [.. ReadText((buffer, capacity, out needed) => MuPdf.Contents(_handle, buffer, capacity, out needed))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(ParseEntry)];
+
+    private static ContentsEntry ParseEntry(string line)
+    {
+        var fields = line.Split(' ', 6);
+        return new ContentsEntry(int.Parse(fields[0], CultureInfo.InvariantCulture), fields[5], int.Parse(fields[2], CultureInfo.InvariantCulture),
+            new PointF(float.Parse(fields[3], CultureInfo.InvariantCulture), float.Parse(fields[4], CultureInfo.InvariantCulture)), fields[1] == "1");
+    }
+
+    // Decoded pictures and parsed pages; both are read again when needed.
+    public void FreePictures() => Check(MuPdf.FreePictures(_handle));
 
     public void AddNote(int page, PointF position, string text) => Check(MuPdf.AddNote(_handle, page, position.X, position.Y, text));
 

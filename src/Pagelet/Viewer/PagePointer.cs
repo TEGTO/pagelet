@@ -11,6 +11,7 @@ internal enum PointerShape
     OpenHand,
     ClosedHand,
     Link,
+    Resize,
 }
 
 // The one pointer: what is under it when the button goes down decides whether a drag selects text or moves the page.

@@ -8,12 +8,18 @@ namespace Pagelet.Document;
 
 internal abstract record DocumentEvent;
 
-internal sealed record OpenFailed(string Reason) : DocumentEvent;
+internal sealed record OpenFailed(string Reason, bool PasswordNeeded) : DocumentEvent;
 
 // Sent twice: at once with every page assumed to be like the first, then with the real sizes.
 internal sealed record PagesMeasured(SizeF[] Sizes) : DocumentEvent;
 
 internal sealed record LabelsRead(string[] Labels) : DocumentEvent;
+
+// Empty if the document has none or they could not be read.
+internal sealed record ContentsRead(ContentsEntry[] Entries) : DocumentEvent;
+
+// Another program wrote new content into the file.
+internal sealed record FileChanged : DocumentEvent;
 
 internal sealed record TileRendered(TileImage Image) : DocumentEvent;
 
