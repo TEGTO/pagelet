@@ -52,6 +52,7 @@ Printing, form filling, signing, editing or reordering pages, OCR, formats other
 - FR-O1: Open through Explorer, Ctrl+O, dropping files on the window, or the command line.
 - FR-O2: Single instance. Opening another PDF adds a tab to the running window and brings it to the front. A PDF that is already open switches to its tab.
 - FR-O2a: **Remember tabs** (default, can be switched off): starting Pagelet brings back the tabs that were open when the window was closed. A restored tab reads its file only when it is first shown, so many of them cost neither time nor memory.
+- FR-O2c: The window opens with the size and place it had when it was closed, maximized if it was. The first time it is a normal window. A place on a screen that is gone is moved to one that is there.
 - FR-O2b: A right click on a tab offers Close, Close others, Close tabs to the right, Close all and Reopen closed tab. A reopened tab returns to its old place and page.
 - FR-O3: A PDF reopens at its last page, position, zoom and rotation.
 - FR-O4: A password-protected PDF asks for the password in the window. It is never stored.
@@ -231,7 +232,7 @@ M1 baseline, medians of 3 runs on one machine, with Pagelet still a bare page vi
 
 | PDF | Reader | First page | Private memory | Working set | On disk |
 |---|---|---|---|---|---|
-| 100 pages | Pagelet | 15.5 MB (36.6 MB right after scrolling) | 12.9 MB | 23.4 MB | 5.2 MB |
+| 100 pages | Pagelet | 262 ms | 12.9 MB | 23.4 MB | 5.2 MB |
 | | SumatraPDF | 446 ms | 16.5 MB | 40.5 MB | 27.5 MB |
 | | Okular 26.12.0 | 2,869 ms | 49.2 MB | 107.5 MB | 816.3 MB |
 | 3,000 pages | Pagelet | 291 ms | 16.2 MB | 26.7 MB | 5.2 MB |
@@ -271,6 +272,36 @@ After M7, medians of 3 runs, same machine and method. Okular was 26.07.70 this t
 | Scan | Pagelet | 424 ms | 72.3 MB |
 | | SumatraPDF | 2,234 ms | 109.5 MB |
 | | Okular | 1,537 ms | 90.1 MB |
+
+0.3.0, medians of 3 runs, same machine and method, on a busier PC. Okular was 26.12.0:
+
+| PDF | Reader | First page | Private memory |
+|---|---|---|---|
+| 100 pages | Pagelet | 317 ms | 13.3 MB |
+| | SumatraPDF | 312 ms | 14.8 MB |
+| | Okular | 3,276 ms | 66.7 MB |
+| 3,000 pages | Pagelet | 363 ms | 18.6 MB |
+| | SumatraPDF | 357 ms | 35.2 MB |
+| | Okular | 3,526 ms | 80.5 MB |
+| Drawing | Pagelet | 1,340 ms | 20.3 MB |
+| | SumatraPDF | 1,604 ms | 19.6 MB |
+| | Okular | 4,748 ms | 65.5 MB |
+| Scan | Pagelet | 869 ms | 65.5 MB |
+| | SumatraPDF | 897 ms | 73.3 MB |
+| | Okular | 4,968 ms | 65.1 MB |
+
+1.0.0, medians of 10 runs, same machine and method, without Okular. SumatraPDF's times for the drawing went from 1,513 to 2,859 ms:
+
+| PDF | Reader | First page | Private memory |
+|---|---|---|---|
+| 100 pages | Pagelet | 299 ms | 13.0 MB |
+| | SumatraPDF | 312 ms | 14.7 MB |
+| 3,000 pages | Pagelet | 365 ms | 18.4 MB |
+| | SumatraPDF | 355 ms | 35.2 MB |
+| Drawing | Pagelet | 1,294 ms | 21.0 MB |
+| | SumatraPDF | 2,724 ms | 19.6 MB |
+| Scan | Pagelet | 850 ms | 65.5 MB |
+| | SumatraPDF | 919 ms | 73.3 MB |
 
 Memory while reading, a book and the 100-page PDF in a maximized window, 36 seconds after scrolling. Task Manager leaves out the shared memory SumatraPDF keeps its page pictures in, so it is given beside it. One run each:
 
