@@ -89,4 +89,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: gh release create "v$VERSION" artifacts/releases/* --title "Pagelet $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
+        run: gh release create "v$VERSION" artifacts/releases/Pagelet-win-Setup.exe --title "Pagelet $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
